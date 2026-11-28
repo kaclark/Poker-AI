@@ -16,7 +16,8 @@ try:
 except ModuleNotFoundError:
     tk = None
 
-from poker import Action, BET_SIZE, MAX_BET, play_hand
+from poker import (Action, BET_SIZE, DIFFICULTIES, MAX_BET, MAX_OPPONENTS,
+                   STARTING_CHIPS, opponent_label, play_table, table_opponents)
 from train import ROOT, load_network, network_policy
 from viewer import HAND_NAMES, RANKS, SUITS
 
@@ -25,23 +26,31 @@ class PokerWindow:
     def __init__(self, root: tk.Tk, initial_model: Path):
         self.root = root
         root.title("Poker-AI — Play against NEAT")
-        root.geometry("1120x740")
-        root.minsize(1000, 660)
+        root.geometry("1120x780")
+        root.minsize(1000, 720)
         root.configure(bg="#0e1d19")
         root.columnconfigure(0, weight=1)
         root.rowconfigure(1, weight=1)
         self.configure_styles()
 
         self.model_path = tk.StringVar(value=self.model_label(initial_model))
+        self.opponent_count = tk.StringVar(value="1")
+        self.difficulty = tk.StringVar(value="Hard")
         self.speed = tk.DoubleVar(value=0.45)
         self.status = tk.StringVar(value="Choose a model and deal a hand.")
-        self.score = tk.StringVar(value="Session: 0 chips over 0 hands")
+        self.bankroll = STARTING_CHIPS
+        self.hand_start_balance = STARTING_CHIPS
+        self.score = tk.StringVar(value=f"${STARTING_CHIPS} available · 0 hands")
         self.bet_amount = tk.StringVar(value="2")
-        self.bet_hint = tk.StringVar(value="One bet per street · no stacks or all-ins")
+        self.bet_hint = tk.StringVar(value="Choose a bet when it is your turn.")
         self.animations = tk.BooleanVar(value=True)
         self.min_bet = BET_SIZE[0]
+        self.max_bet = MAX_BET
         self.to_call = 0
+        self.raise_disabled_reason = None
         self.overlay = None
+        self.notice = None
+        self.notice_canvas = None
         self.overlay_job = None
         self.chip_job = None
         self.chip = None
@@ -54,6 +63,9 @@ class PokerWindow:
         self.board = ()
         self.human_hole = ()
         self.model_hole = ()
+        self.opponents = []
+        self.folded = set()
+        self.table_count = 1
         self.revealed = False
         self.pot = 0
         self.street_name = "READY TO PLAY"
@@ -62,7 +74,7 @@ class PokerWindow:
         top = ttk.Frame(root, padding=(22, 16))
         top.grid(row=0, column=0, sticky="ew")
         ttk.Label(top, text="POKER / AI", style="Title.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(top, text="Heads-up Hold’em · Play against an evolved strategy",
+        ttk.Label(top, text="One stack. Up to six evolved opponents.",
                   style="Muted.TLabel").grid(row=1, column=0, sticky="w", pady=(4, 0))
         ttk.Label(top, text="OPPONENT", style="Caption.TLabel").grid(row=0, column=1, sticky="w")
         self.model_box = ttk.Combobox(top, textvariable=self.model_path, width=27)
@@ -71,6 +83,18 @@ class PokerWindow:
                                           sorted((*ROOT.glob("*.pkl"), *ROOT.glob("models/*.pkl"))))
         ttk.Button(top, text="Browse…", command=self.browse_model).grid(row=1, column=2, padx=(10, 0))
         top.columnconfigure(0, weight=1)
+        settings = ttk.Frame(top)
+        settings.grid(row=2, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        ttk.Label(settings, text="Opponents", style="Muted.TLabel").pack(side="left", padx=(0, 8))
+        self.count_box = ttk.Combobox(settings, textvariable=self.opponent_count,
+                                      values=tuple(str(n) for n in range(1, MAX_OPPONENTS + 1)),
+                                      state="readonly", width=3)
+        self.count_box.pack(side="left", padx=(0, 20))
+        ttk.Label(settings, text="Difficulty", style="Muted.TLabel").pack(side="left", padx=(0, 8))
+        self.difficulty_box = ttk.Combobox(settings, textvariable=self.difficulty,
+                                           values=tuple(name.title() for name in DIFFICULTIES), state="readonly", width=9)
+        self.difficulty_box.pack(side="left", padx=(0, 14))
+        ttk.Label(settings, text="Easier levels add random mistakes.", style="Muted.TLabel").pack(side="left")
 
         body = ttk.Frame(root)
         body.grid(row=1, column=0, sticky="nsew", padx=18)
@@ -104,11 +128,12 @@ class PokerWindow:
         for label, amount in (("Min", None), ("10", 10), ("25", 25), ("100", 100)):
             column = len(self.bet_presets)
             button = ttk.Button(presets, text=label, width=4, style="Preset.TButton",
-                                command=lambda n=amount: self.bet_amount.set(str(n or self.min_bet)))
+                                command=lambda n=amount: self.set_bet(n or self.min_bet))
             button.grid(row=0, column=column, sticky="ew", padx=(0 if column == 0 else 5, 0))
             presets.columnconfigure(column, weight=1)
             self.bet_presets.append(button)
-        ttk.Label(sidebar, textvariable=self.bet_hint, style="PanelMuted.TLabel").grid(row=5, column=0, sticky="w", pady=(7, 10))
+        ttk.Label(sidebar, textvariable=self.bet_hint, style="PanelMuted.TLabel", wraplength=268,
+                  justify="left").grid(row=5, column=0, sticky="w", pady=(7, 10))
 
         controls = ttk.Frame(sidebar, style="Panel.TFrame")
         controls.grid(row=6, column=0, sticky="ew")
@@ -143,9 +168,10 @@ class PokerWindow:
         pace.pack(fill="x", pady=(8, 0))
         ttk.Label(pace, text="Pace", style="PanelMuted.TLabel").pack(side="left", padx=(0, 10))
         ttk.Scale(pace, from_=0, to=1.5, variable=self.speed, orient="horizontal").pack(side="left", fill="x", expand=True)
-        ttk.Label(root, text="1 CHIP ANTE    /    ONE BET PER STREET    /    NO STACKS OR ALL-INS",
+        ttk.Label(root, text="$1 ANTE    /    RE-RAISE WHILE CHIPS ALLOW    /    MATCHED ALL-INS RUN OUT THE BOARD",
                   style="Caption.TLabel", padding=(22, 12)).grid(row=2, column=0, sticky="w")
         self.draw_table()
+        root.bind("<Configure>", lambda _event: self.draw_overlay(), add="+")
         root.after(40, self.poll_events)
 
     def configure_styles(self):
@@ -200,42 +226,56 @@ class PokerWindow:
             self.model_path.set(self.model_label(Path(selected)))
 
     def deal(self):
-        if self.busy:
+        if self.busy or self.bankroll == 0:
             return
         model = Path(self.model_path.get()).expanduser()
         if not model.is_absolute():
             model = ROOT / model
         try:
             policy = network_policy(load_network(model))
+            count = int(self.opponent_count.get())
+            difficulty = self.difficulty.get().lower()
+            seed = self.seed_base + self.hand_number
+            opponents = table_opponents(policy, count, difficulty, seed)
         except Exception as error:
             self.show_overlay("Cannot load model", str(error), "#f3a6a6", duration=6000)
             return
         self.clear_effects()
+        self.hand_start_balance = self.bankroll
         self.busy = True
         self.deal_button.configure(state="disabled")
         self.model_box.configure(state="disabled")
+        self.count_box.configure(state="disabled")
+        self.difficulty_box.configure(state="disabled")
+        self.table_count = count
+        self.opponents = []
+        self.folded = set()
         self.choices = queue.Queue()
         self.legal = ()
         self.board = ()
         self.human_hole = ()
         self.model_hole = ()
         self.revealed = False
-        self.pot = 2
+        self.pot = count + 1
         self.street_name = "DEALING"
         self.status.set("Dealing…")
         self.clear_log()
         self.update_buttons()
         self.draw_table()
-        seed = self.seed_base + self.hand_number
         self.hand_number += 1
         pace = self.speed.get()
-        thread = threading.Thread(target=self.run_hand, args=(policy, seed, pace), daemon=True)
+        thread = threading.Thread(target=self.run_hand, args=(opponents, seed, pace, self.hand_start_balance), daemon=True)
         thread.start()
 
-    def run_hand(self, model_policy, seed: int, pace: float):
+    def run_hand(self, opponents, seed: int, pace: float, stack: int):
+        human_folded = False
+
         def send(event: dict):
+            nonlocal human_folded
             self.events.put(event)
-            if event["kind"] in ("street", "action") and pace:
+            if event["kind"] == "action" and event["actor"] == 1 and event["action"] == "fold":
+                human_folded = True
+            if event["kind"] in ("street", "action") and pace and not human_folded:
                 time.sleep(pace)
 
         def human_policy(_features, legal):
@@ -244,7 +284,7 @@ class PokerWindow:
             return self.choices.get()
 
         try:
-            play_hand(model_policy, seed, "human", on_event=send, opponent_policy=human_policy)
+            play_table(opponents, human_policy, seed, stack, on_event=send)
         except Exception as error:
             self.events.put({"kind": "error", "message": str(error)})
 
@@ -259,11 +299,14 @@ class PokerWindow:
     def handle_event(self, event: dict):
         kind = event["kind"]
         if kind == "start":
+            self.bankroll = self.hand_start_balance - 1
+            self.update_score()
             self.model_hole = event["agent_hole"]
+            self.opponents = [item for item in event.get("players", []) if item["actor"] != 1]
             self.human_hole = event["opponent_hole"]
             self.pot = event["pot"]
             self.status.set("Your cards are ready.")
-            self.write_log(f"Hand {self.hand_number} started. Both players ante 1.")
+            self.write_log(f"Hand {self.hand_number} started. All {self.table_count + 1} players ante $1.")
         elif kind == "street":
             self.board = event["board"]
             self.pot = event["pot"]
@@ -274,19 +317,26 @@ class PokerWindow:
             self.show_overlay(name, "Choose your bet when it is your turn.", duration=1000)
         elif kind == "action":
             self.pot = event["pot"]
-            actor = "Model" if event["actor"] == 0 else "You"
+            if event["actor"] == 1:
+                self.bankroll -= event["amount"]
+                self.update_score()
+            actor = opponent_label(event["actor"], self.table_count)
+            if event["action"] == "fold":
+                self.folded.add(event["actor"])
             amount = f" {event['amount']}" if event["amount"] else ""
             self.write_log(f"{actor}: {event['action']}{amount}. Pot {self.pot}.")
             self.status.set(f"{actor}: {event['action']}{amount}.")
             if event["amount"]:
                 self.animate_chips(event["actor"], event["amount"])
         elif kind == "turn" and event["actor"] == 1:
-            self.min_bet = event["min_bet"]
+            self.min_bet = max(1, event["min_bet"])
+            self.max_bet = event.get("max_bet", MAX_BET)
             self.to_call = event["to_call"]
-            self.bet_entry.configure(from_=self.min_bet)
+            self.raise_disabled_reason = event.get("raise_disabled_reason")
+            self.bet_entry.configure(from_=self.min_bet, to=max(self.min_bet, self.max_bet))
             try:
                 amount = int(self.bet_amount.get())
-                self.bet_amount.set(str(max(self.min_bet, min(MAX_BET, amount))))
+                self.set_bet(amount)
             except ValueError:
                 self.bet_amount.set(str(self.min_bet))
         elif kind == "decision":
@@ -295,21 +345,29 @@ class PokerWindow:
             self.update_buttons()
         elif kind == "end":
             self.revealed = event["showdown"]
-            self.total -= event["result"]  # engine result is from the model's perspective
-            self.score.set(f"Session: {self.total:+d} chips over {self.hand_number} hands")
-            winner = "You win" if event["winner"] == 1 else "Model wins" if event["winner"] == 0 else "Split pot"
+            self.bankroll = self.hand_start_balance - event["result"]
+            self.total = self.bankroll - STARTING_CHIPS
+            self.update_score()
+            winner = event.get("title") or ("You win" if event["winner"] == 1 else "Model wins" if event["winner"] == 0 else "Split pot")
             self.status.set(f"{winner}. Your net: {-event['result']:+d} chips. Deal again?")
-            detail = "Hand ended by a fold."
-            if self.revealed:
+            detail = event.get("detail", "Hand ended by a fold.")
+            if self.revealed and "detail" not in event:
                 detail = (f"Your {HAND_NAMES[event['opponent_hand'][0]]} vs "
                           f"model's {HAND_NAMES[event['agent_hand'][0]]}.")
                 self.write_log(f"Showdown: your {HAND_NAMES[event['opponent_hand'][0]]} vs "
                                f"model's {HAND_NAMES[event['agent_hand'][0]]}.")
             self.write_log(f"{winner}. Your net: {-event['result']:+d} chips.")
             self.finish_hand()
-            color = "#9aefbd" if event["winner"] == 1 else "#f3a6a6" if event["winner"] == 0 else "#ffe6a6"
+            color = "#9aefbd" if 1 in event.get("winners", [event["winner"]]) else "#f3a6a6"
             self.show_overlay(winner, f"Your net: {-event['result']:+d} chips\n{detail}", color, duration=5500)
+            if self.bankroll == 0:
+                self.street_name = "GAME OVER"
+                self.status.set("Out of chips. Start a new $200 game to play again.")
+                self.show_overlay("Game over", f"$0 remaining after {self.hand_number} hands.\nClick New $200 game to start again.",
+                                  "#f3a6a6", duration=60_000)
         elif kind == "error":
+            self.bankroll = self.hand_start_balance
+            self.update_score()
             self.finish_hand()
             self.status.set(f"Game error: {event['message']}")
             self.show_overlay("Game error", event["message"], "#f3a6a6", duration=6000)
@@ -318,9 +376,41 @@ class PokerWindow:
     def finish_hand(self):
         self.busy = False
         self.legal = ()
-        self.deal_button.configure(state="normal")
+        self.deal_button.configure(state="normal", text="New $200 game" if self.bankroll == 0 else "Deal hand  →",
+                                   command=self.new_game if self.bankroll == 0 else self.deal)
         self.model_box.configure(state="normal")
+        self.count_box.configure(state="readonly")
+        self.difficulty_box.configure(state="readonly")
         self.update_buttons()
+
+    def update_score(self):
+        self.score.set(f"${self.bankroll} available · {self.hand_number} {'hand' if self.hand_number == 1 else 'hands'}")
+
+    def set_bet(self, amount: int):
+        self.bet_amount.set(str(max(self.min_bet, min(self.max_bet, amount))))
+
+    def new_game(self):
+        if self.busy:
+            return
+        self.clear_effects()
+        self.bankroll = self.hand_start_balance = STARTING_CHIPS
+        self.total = self.hand_number = self.pot = 0
+        self.seed_base = random.randrange(100_000_000)
+        self.board = self.model_hole = self.human_hole = ()
+        self.opponents = []
+        self.folded = set()
+        self.table_count = int(self.opponent_count.get())
+        self.revealed = False
+        self.min_bet, self.max_bet = BET_SIZE[0], MAX_BET
+        self.to_call = 0
+        self.raise_disabled_reason = None
+        self.bet_amount.set(str(self.min_bet))
+        self.street_name = "READY TO PLAY"
+        self.status.set("A fresh $200 stack. Choose a model and deal.")
+        self.update_score()
+        self.finish_hand()
+        self.clear_log()
+        self.draw_table()
 
     def choose(self, action: str):
         if action not in self.legal or self.choices is None:
@@ -329,10 +419,10 @@ class PokerWindow:
         if action == "raise":
             try:
                 amount = int(self.bet_amount.get())
-                if not self.min_bet <= amount <= MAX_BET:
+                if not self.min_bet <= amount <= self.max_bet:
                     raise ValueError
             except ValueError:
-                self.status.set(f"Enter a whole-chip bet from {self.min_bet} to {MAX_BET}.")
+                self.status.set(f"Enter a whole-chip bet from ${self.min_bet} to ${self.max_bet}.")
                 self.bet_entry.focus_set()
                 return
             choice = (action, amount)
@@ -345,13 +435,20 @@ class PokerWindow:
     def update_buttons(self):
         for action, button in self.buttons.items():
             button.configure(state="normal" if action in self.legal else "disabled")
-        self.buttons["call"].configure(text=f"Call {self.to_call}" if "fold" in self.legal else "Check")
-        self.buttons["raise"].configure(text="Raise" if "fold" in self.legal else "Bet")
+        self.buttons["call"].configure(text=f"Call {self.to_call}" if self.to_call and self.legal else "Check")
+        self.buttons["raise"].configure(text="Raise" if self.to_call and self.legal else "Bet")
         state = "normal" if "raise" in self.legal else "disabled"
         self.bet_entry.configure(state=state)
         for button in self.bet_presets:
             button.configure(state=state)
-        self.bet_hint.set(f"{self.min_bet}–{MAX_BET} chips · whole amounts only")
+        if "raise" in self.legal:
+            hint = (f"Raise ${self.min_bet}–${self.max_bet} + ${self.to_call} call" if self.to_call
+                    else f"Bet ${self.min_bet}–${self.max_bet}")
+        elif self.legal:
+            hint = self.raise_disabled_reason or "No raise available on this turn."
+        else:
+            hint = "Waiting for your turn." if self.busy else "Deal a hand to choose an action."
+        self.bet_hint.set(hint)
 
     def dismiss_overlay(self):
         if self.overlay_job is not None:
@@ -359,6 +456,8 @@ class PokerWindow:
             self.overlay_job = None
         self.overlay = None
         self.table.delete("overlay")
+        if self.notice is not None:
+            self.notice.withdraw()
 
     def show_overlay(self, title: str, detail: str, color="#ffe6a6", duration=1000):
         """Slide in a dismissible canvas notice without taking focus or a grab."""
@@ -380,22 +479,31 @@ class PokerWindow:
         tick()
 
     def draw_overlay(self):
-        self.table.delete("overlay")
-        if self.overlay is None or self.table.winfo_width() < 10:
+        if self.overlay is None or not self.root.winfo_viewable():
             return
         title, detail, color, progress = self.overlay
-        center = self.table.winfo_width() / 2
-        y = self.table.winfo_height() / 2 - 70 - 24 * (1 - progress) ** 3
-        half_width = min(240, self.table.winfo_width() / 2 - 24)
-        self.rounded_rect(center - half_width, y, center + half_width, y + 140,
-                          fill="#102b25", outline=color, width=2, tags="overlay")
-        self.table.create_text(center, y + 28, text=title, fill=color,
-                               font=("Helvetica", 22, "bold"), tags="overlay")
-        self.table.create_text(center, y + 74, text=detail, fill="#f7f4df", width=half_width * 2 - 28,
-                               justify="center", font=("Helvetica", 12), tags="overlay")
-        self.table.create_text(center, y + 120, text="Click to dismiss · or keep playing",
-                               fill="#a8c6b9", font=("Helvetica", 10), tags="overlay")
-        self.table.tag_bind("overlay", "<Button-1>", lambda _event: self.dismiss_overlay())
+        if self.notice is None:
+            self.notice = tk.Toplevel(self.root, bg="#102b25")
+            self.notice.withdraw()
+            self.notice.overrideredirect(True)
+            self.notice.transient(self.root)
+            self.notice_canvas = tk.Canvas(self.notice, bg="#102b25", highlightthickness=1)
+            self.notice_canvas.pack(fill="both", expand=True)
+            self.notice_canvas.bind("<Button-1>", lambda _event: self.dismiss_overlay())
+        width, height = 380, 160
+        x = self.root.winfo_rootx() + self.root.winfo_width() - width - 16
+        y = self.root.winfo_rooty() + 16 - round(16 * (1 - progress) ** 3)
+        self.notice.geometry(f"{width}x{height}+{max(0, x)}+{max(0, y)}")
+        self.notice_canvas.configure(highlightbackground=color)
+        self.notice_canvas.delete("all")
+        self.notice_canvas.create_text(width / 2, 30, text=title, fill=color,
+                                        font=("Helvetica", 21, "bold"))
+        self.notice_canvas.create_text(width / 2, 83, text=detail, fill="#f7f4df", width=width - 30,
+                                        justify="center", font=("Helvetica", 12))
+        self.notice_canvas.create_text(width / 2, 138, text="Click to dismiss · or keep playing",
+                                        fill="#a8c6b9", font=("Helvetica", 10))
+        if self.notice.state() == "withdrawn":
+            self.notice.deiconify()
 
     def animate_chips(self, actor: int, amount: int):
         if self.chip_job is not None:
@@ -428,7 +536,7 @@ class PokerWindow:
         width = self.table.winfo_width()
         height = self.table.winfo_height()
         x = width / 2 + min(160, width * 0.28)
-        start = height * (0.22 if actor == 0 else 0.82)
+        start = height * (0.82 if actor == 1 else 0.22)
         target = height / 2 - min(72, height * 0.12) * 0.69 - 36
         y = start + (target - start) * (1 - (1 - progress) ** 3)
         self.table.create_oval(x - 23, y - 23, x + 23, y + 23, fill="#e0b65d",
@@ -500,12 +608,23 @@ class PokerWindow:
         human_y = height - card_height - height * 0.09
         self.table.create_oval(18, 18, width - 18, height - 18, outline="#577653", width=2)
         self.table.create_oval(25, 25, width - 25, height - 25, outline="#294e3d", width=1)
-        self.table.create_text(center, model_y - 22, text="NEAT MODEL", fill="#a9c5b0",
-                               font=("Helvetica", 10, "bold"), tags="model_label")
-        for index in range(2):
-            self.draw_card(center - card_width - gap / 2 + index * (card_width + gap), model_y,
-                           self.model_hole[index] if self.revealed and self.model_hole else None,
-                           hidden=bool(self.model_hole and not self.revealed), width=card_width, tags="model_cards")
+        opponents = self.opponents or [{"actor": actor, "hole": self.model_hole if actor == 0 else ()}
+                                      for actor in [0, *range(2, self.table_count + 1)]]
+        count = len(opponents)
+        npc_width = min(card_width, (width - 64 - count * 8 - (count - 1) * 14) / (2 * count))
+        seat_width = 2 * npc_width + 8
+        first = center - (count * seat_width + (count - 1) * 14) / 2
+        for seat, opponent in enumerate(opponents):
+            actor, hole = opponent["actor"], opponent["hole"]
+            x = first + seat * (seat_width + 14)
+            label = opponent_label(actor, count) + (" · folded" if actor in self.folded else "")
+            self.table.create_text(x + seat_width / 2, model_y - 22, text=label, fill="#a9c5b0",
+                                   font=("Helvetica", 10, "bold"), tags="model_label")
+            for index in range(2):
+                visible = self.revealed and actor not in self.folded
+                self.draw_card(x + index * (npc_width + 8), model_y,
+                               hole[index] if visible and hole else None,
+                               hidden=bool(hole and not visible), width=npc_width, tags="model_cards")
         pot_y = board_y - 48
         self.rounded_rect(center - 78, pot_y - 18, center + 78, pot_y + 18,
                           fill="#243f2e", outline="#6b7950", tags="pot")
@@ -518,7 +637,7 @@ class PokerWindow:
                            width=card_width, tags="board_cards")
         self.table.create_text(center, board_y + card_height + 24, text=self.street_name, fill="#86ab94",
                                font=("Helvetica", 9, "bold"), tags="street_label")
-        self.table.create_text(center, human_y - 22, text="YOU", fill="#a9c5b0",
+        self.table.create_text(center, human_y - 22, text=f"YOU · ${self.bankroll}", fill="#a9c5b0",
                                font=("Helvetica", 10, "bold"), tags="human_label")
         for index in range(2):
             self.draw_card(center - card_width - gap / 2 + index * (card_width + gap), human_y,

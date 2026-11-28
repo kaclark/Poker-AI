@@ -92,6 +92,59 @@ class PokerTests(unittest.TestCase):
         self.assertEqual([event["to_call"] for event in calls], list(BET_SIZE))
         self.assertTrue(all("raise" not in event["legal"] for event in calls))
 
+    def test_effective_stacks_cap_losses_and_matched_all_ins_run_out(self):
+        def bet(features, legal):
+            return "raise" if "raise" in legal else "call"
+
+        for stack in (1, 2, 3, 4, 25, 200):
+            for seed in range(10):
+                with self.subTest(stack=stack, seed=seed):
+                    events = []
+                    result = play_hand(bet, seed, on_event=events.append,
+                                       opponent_policy=bet, effective_stack=stack)
+                    paid = [1, 1]
+                    for event in events:
+                        if event["kind"] == "action":
+                            paid[event["actor"]] += event["amount"]
+                        self.assertLessEqual(max(paid), stack)
+                    self.assertEqual(paid[0], paid[1])
+                    self.assertEqual(sum(event["kind"] == "street" for event in events), 4)
+                    self.assertTrue(events[-1]["showdown"])
+                    self.assertLessEqual(abs(result), stack)
+
+    def test_custom_bets_cannot_spend_more_than_a_200_stack(self):
+        events = []
+
+        def bet_max(_features, legal):
+            return ("raise", events[-1]["max_bet"]) if "raise" in legal else "call"
+
+        result = play_hand(bet_max, 0, on_event=events.append,
+                           opponent_policy=lambda _features, _legal: "call", effective_stack=200)
+        bets = [event["amount"] for event in events if event["kind"] == "action"
+                and event["action"] == "bet"]
+        self.assertEqual(bets, [100, 99])
+        actions = [event for event in events if event["kind"] == "action"]
+        self.assertEqual(actions[-1]["pot"], 400)
+        self.assertIn(result, (-200, 0, 200))
+
+    def test_short_all_in_bet_below_normal_minimum_is_legal(self):
+        events = []
+        play_hand(lambda features, legal: ("raise", 1) if "raise" in legal else "call", 0,
+                  on_event=events.append, opponent_policy=lambda features, legal: "call",
+                  effective_stack=2)
+        turns = [event for event in events if event["kind"] == "turn"]
+        self.assertEqual(turns[0]["min_bet"], 1)
+        self.assertEqual(turns[0]["max_bet"], 1)
+        self.assertEqual(len(turns), 2)
+        self.assertEqual(len(events[-1]["opponent_hole"]), 2)
+        with self.assertRaises(ValueError):
+            play_hand(lambda features, legal: ("raise", 2), 0, effective_stack=2)
+
+    def test_invalid_stacks_are_rejected(self):
+        for stack in (0, -1, 2.5, True):
+            with self.subTest(stack=stack), self.assertRaises(ValueError):
+                play_hand(lambda features, legal: "call", 0, effective_stack=stack)
+
 
 if __name__ == "__main__":
     unittest.main()

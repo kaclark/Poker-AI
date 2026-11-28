@@ -1,0 +1,5 @@
+- [x] allow player to select number of opponents up to 6
+- [x] allow player to select difficulty of opponents
+- [x] allow player to raise before playing next hand. greyed out in wrong state transition of machine
+- [x] allow player to fold before playing next hand. greyed out in wrong state transition of machine
+- [x] move modal popup to top right corner of window instead of center

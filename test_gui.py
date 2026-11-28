@@ -1,8 +1,10 @@
 """Table interaction tests; require Tk and a desktop display."""
 
 from pathlib import Path
+import gc
 import queue
 import time
+import threading
 import unittest
 
 from gui import PokerWindow, tk
@@ -24,6 +26,11 @@ class TableTests(unittest.TestCase):
             self.app.clear_effects()
         if hasattr(self, "root"):
             self.root.destroy()
+            del self.root
+        if hasattr(self, "app"):
+            del self.app
+        # Destroy Tk variables on the UI thread before later worker tests collect cycles.
+        gc.collect()
 
     def test_invalid_bet_keeps_turn_and_valid_bet_submits_once(self):
         app = self.app
@@ -98,6 +105,112 @@ class TableTests(unittest.TestCase):
                 self.assertLess(boxes[-1][3], app.table.winfo_height())
                 self.assertGreaterEqual(app.log.winfo_height(), 70)
                 self.assertTrue(app.deal_button.winfo_ismapped())
+
+    def test_bankroll_limits_game_over_and_new_game(self):
+        app = self.app
+        self.assertEqual(app.bankroll, 200)
+        app.hand_start_balance = 5
+        app.handle_event({"kind": "end", "winner": 0, "result": 5, "showdown": False})
+        self.assertEqual(app.bankroll, 0)
+        self.assertEqual(app.overlay[0], "Game over")
+        self.assertEqual(app.deal_button.cget("text"), "New $200 game")
+        app.deal()
+        self.assertFalse(app.busy)
+        app.new_game()
+        self.assertEqual(app.bankroll, 200)
+        self.assertIsNone(app.overlay)
+        app.choices = queue.Queue()
+        app.handle_event({"kind": "turn", "actor": 1, "min_bet": 1, "max_bet": 1, "to_call": 0})
+        app.handle_event({"kind": "decision", "legal": ("call", "raise")})
+        app.bet_amount.set("2")
+        app.choose("raise")
+        self.assertTrue(app.choices.empty())
+        app.set_bet(100)
+        app.choose("raise")
+        self.assertEqual(app.choices.get_nowait(), ("raise", 1))
+
+    def test_raise_and_fold_controls_follow_turn_not_previous_hand(self):
+        app = self.app
+        app.choices = queue.Queue()
+        app.handle_event({"kind": "turn", "actor": 1, "min_bet": 2, "max_bet": 100, "to_call": 2})
+        app.handle_event({"kind": "decision", "legal": ("fold", "call", "raise")})
+        self.assertFalse(app.buttons["fold"].instate(["disabled"]))
+        self.assertFalse(app.buttons["raise"].instate(["disabled"]))
+        self.assertEqual(app.buttons["raise"].cget("text"), "Raise")
+        app.choose("raise")
+        self.assertTrue(app.buttons["raise"].instate(["disabled"]))
+        app.finish_hand()
+        app.handle_event({"kind": "turn", "actor": 1, "min_bet": 2, "max_bet": 100, "to_call": 0})
+        app.handle_event({"kind": "decision", "legal": ("fold", "call", "raise")})
+        self.assertFalse(app.buttons["fold"].instate(["disabled"]))
+        self.assertEqual(app.buttons["call"].cget("text"), "Check")
+        self.assertEqual(app.buttons["raise"].cget("text"), "Bet")
+
+    def test_six_opponent_hand_allows_raising_on_successive_turns(self):
+        app = self.app
+        app.choices = queue.Queue()
+        app.busy = True
+        app.table_count = 6
+        app.animations.set(False)
+
+        def aggressive(_features, legal):
+            return "raise" if "raise" in legal else "call"
+
+        def wait_until(condition):
+            deadline = time.monotonic() + 3
+            while not condition() and time.monotonic() < deadline:
+                self.root.update()
+                time.sleep(0.005)
+            self.assertTrue(condition())
+
+        worker = threading.Thread(target=app.run_hand,
+                                  args=((aggressive,) * 6, 2, 0, 200), daemon=True)
+        worker.start()
+        try:
+            for expected_call in (12, 12):
+                wait_until(lambda: bool(app.legal))
+                self.assertEqual(app.to_call, expected_call)
+                self.assertFalse(app.buttons["raise"].instate(["disabled"]))
+                self.assertFalse(app.bet_entry.instate(["disabled"]))
+                self.assertIsNone(app.raise_disabled_reason)
+                app.bet_amount.set("2")
+                app.choose("raise")
+            wait_until(lambda: bool(app.legal))
+            app.choose("fold")
+            wait_until(lambda: not app.busy)
+        finally:
+            app.choices.put("fold")
+            worker.join(timeout=3)
+        self.assertFalse(worker.is_alive())
+
+    def test_disabled_raise_explains_stack_limit(self):
+        app = self.app
+        reason = "Your remaining chips are needed to call."
+        app.handle_event({"kind": "turn", "actor": 1, "min_bet": 0,
+                          "max_bet": 0, "to_call": 2,
+                          "raise_disabled_reason": reason})
+        app.handle_event({"kind": "decision", "legal": ("fold", "call")})
+        self.assertTrue(app.buttons["raise"].instate(["disabled"]))
+        self.assertEqual(app.bet_hint.get(), reason)
+        self.assertFalse(app.buttons["call"].instate(["disabled"]))
+
+    def test_six_seats_fit_and_notice_stays_in_window_top_right(self):
+        app = self.app
+        self.root.deiconify()
+        self.root.geometry("1120x780")
+        app.table_count = 6
+        self.root.update()
+        app.draw_table()
+        box = app.table.bbox("model_cards")
+        self.assertGreaterEqual(box[0], 0)
+        self.assertLessEqual(box[2], app.table.winfo_width())
+        app.animations.set(False)
+        app.show_overlay("You win", "+$12 this hand", duration=5000)
+        self.root.update()
+        self.assertIsNone(self.root.grab_current())
+        self.assertAlmostEqual(app.notice.winfo_rootx() + app.notice.winfo_width(),
+                               self.root.winfo_rootx() + self.root.winfo_width() - 16, delta=2)
+        self.assertAlmostEqual(app.notice.winfo_rooty(), self.root.winfo_rooty() + 16, delta=2)
 
 
 if __name__ == "__main__":

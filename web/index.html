@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1914">
+  <title>Poker / AI — The browser table</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">♠</span><div><h1>POKER <span>/ AI</span></h1><p>Your stack. Your table. Up to six evolved opponents.</p></div></div>
+      <div class="session-tools"><div class="stack-summary"><span class="eyebrow">YOUR CHIPS</span><strong id="balance">$200</strong></div><button id="new-game" class="button quiet">New game</button></div>
+    </header>
+    <p id="error" class="error" role="alert" hidden></p>
+    <main class="game-shell">
+      <section class="table-area" aria-label="Poker table">
+        <div class="table-meta"><span id="hand-number">YOUR FIRST HAND AWAITS</span><span id="street">READY TO PLAY</span></div>
+        <div class="felt">
+          <div id="opponent-seats" class="opponent-seats" aria-label="Opponent seats"></div>
+          <div class="community"><div class="pot-badge"><span>POT</span><strong id="pot">$0</strong></div><div id="board" class="cards" aria-label="Community cards"></div></div>
+          <div class="seat human"><span class="seat-label">YOU <span id="all-in" hidden>· ALL-IN</span></span><div id="human-cards" class="cards" aria-label="Your cards"></div></div>
+          <div id="chip-motion" class="flying-chip" aria-hidden="true"></div>
+          <section id="outcome" class="outcome" aria-live="polite" hidden>
+            <button id="dismiss" class="dismiss" aria-label="Dismiss hand result">×</button>
+            <span id="result-kicker" class="eyebrow">HAND COMPLETE</span><h2 id="result-title"></h2><strong id="result-net"></strong><p id="result-detail"></p>
+            <button id="restart" class="button gold" hidden>Start a new $200 game</button>
+          </section>
+        </div>
+        <footer class="table-footer"><span>$1 ante <i>·</i> Re-raise while chips allow <i>·</i> Play-money chips</span><span class="table-signature">THE EVOLUTION TABLE</span></footer>
+      </section>
+      <aside class="sidebar" aria-label="Game controls">
+        <div class="opponent-picker"><label class="eyebrow" for="model">YOUR OPPONENT</label><div class="select-wrap"><select id="model"><option>Loading models…</option></select></div><p class="muted">Choose a saved generation to change your opponent.</p></div>
+        <div class="table-options"><div><label for="opponent-count">Opponents</label><div class="select-wrap"><select id="opponent-count"><option value="1">1 opponent</option><option value="2">2 opponents</option><option value="3">3 opponents</option><option value="4">4 opponents</option><option value="5">5 opponents</option><option value="6">6 opponents</option></select></div></div><div><label for="difficulty">Difficulty</label><div class="select-wrap"><select id="difficulty"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard" selected>Hard</option></select></div></div><p>Hard uses the trained model. Easier levels add random mistakes.</p></div>
+        <section class="move-panel"><div class="move-heading"><span class="eyebrow">YOUR MOVE</span><span id="turn-indicator" class="turn-indicator">WAITING</span></div><p id="status" class="status">Connecting to your table…</p>
+          <div class="bet-heading"><label id="bet-label" for="bet">Bet amount</label><div class="amount-input"><span>$</span><input id="bet" type="number" min="2" max="100" step="1" value="2" inputmode="numeric" disabled></div></div>
+          <div class="presets" aria-label="Quick bet amounts"><button data-bet="min" disabled>Min</button><button data-bet="10" disabled>$10</button><button data-bet="25" disabled>$25</button><button data-bet="max" disabled>Max</button></div>
+          <p id="bet-hint" class="bet-hint">$2–$100 per bet, limited to your chips.</p>
+          <div class="actions"><button id="fold" class="button fold" disabled>Fold</button><button id="call" class="button" disabled>Check</button><button id="raise" class="button green" disabled>Bet $2</button></div>
+          <button id="deal" class="button gold deal" disabled>Deal hand</button>
+          <p id="session" class="session-note">A fresh $200 stack. Make it last.</p>
+        </section>
+        <section class="history-panel"><div class="history-heading"><h2 class="eyebrow">HAND HISTORY</h2><span id="history-count">0 actions</span></div><ol id="history" aria-label="Hand history"><li class="empty-history">Every decision tells a story.<br>Your first hand starts here.</li></ol></section>
+        <div class="preferences"><label class="motion-label"><input id="motion" type="checkbox" checked><span>Table animations</span></label><span>Local table · private session</span></div>
+      </aside>
+    </main>
+  </div>
+</body>
+</html>

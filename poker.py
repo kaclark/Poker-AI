@@ -14,6 +14,9 @@ EventSink = Callable[[dict], None]
 STREETS = (0, 3, 1, 1)  # community cards dealt before each betting round
 BET_SIZE = (2, 2, 4, 4)
 MAX_BET = 100
+STARTING_CHIPS = 200
+MAX_OPPONENTS = 6
+DIFFICULTIES = {"easy": 0.55, "normal": 0.20, "hard": 0.0}
 FEATURE_NAMES = (
     "high_hole_rank", "low_hole_rank", "pocket_pair", "suited",
     "street", "made_hand_category", "board_has_pair", "board_max_suit_count",
@@ -97,12 +100,17 @@ def baseline_policy(style: str, rng: random.Random) -> Policy:
 
 def play_hand(policy: Policy, seed: int, style: str = "tight",
               on_event: EventSink | None = None,
-              opponent_policy: Policy | None = None) -> int:
+              opponent_policy: Policy | None = None,
+              effective_stack: int | None = None) -> int:
     """Return agent net chips; policies may return ('raise', chips) for a sized bet.
 
     String actions retain fixed-limit sizes. Sized bets range from the street
-    minimum to MAX_BET; there is still only one bet per street and no stacks.
+    minimum to MAX_BET; there is still only one bet per street. An optional
+    effective stack caps both players' contributions, including the ante.
+    Matched all-ins run out the board without further decisions or side pots.
     """
+    if effective_stack is not None and (type(effective_stack) is not int or effective_stack < 1):
+        raise ValueError("Effective stack must be a positive whole-chip amount")
     rng = random.Random(seed)
     deck = [(rank, suit) for suit in range(4) for rank in range(2, 15)]
     rng.shuffle(deck)
@@ -128,22 +136,28 @@ def play_hand(policy: Policy, seed: int, style: str = "tight",
         raises = 0
         checks = 0
         while True:
+            if effective_stack is not None and paid == [effective_stack, effective_stack]:
+                break
             other = 1 - actor
             to_call = street_paid[other] - street_paid[actor]
+            max_bet = MAX_BET if effective_stack is None else min(
+                MAX_BET, effective_stack - paid[actor] - to_call, effective_stack - paid[other])
+            min_bet = min(BET_SIZE[street], max_bet)
+            can_raise = raises == 0 and max_bet > 0
             legal = ("fold", "call") if to_call else ("call",)
-            if raises == 0:
+            if can_raise:
                 legal += ("raise",)
             features = observation(holes[actor], board, street, to_call, pot,
-                                   raises == 0, actor == first_actor)
+                                   can_raise, actor == first_actor)
             emit("turn", actor=actor, legal=legal, to_call=to_call,
-                 min_bet=BET_SIZE[street], max_bet=MAX_BET)
+                 min_bet=min_bet, max_bet=max_bet)
             choice = policy(features, legal) if actor == 0 else opponent(features, legal)
-            bet_size = BET_SIZE[street]
+            bet_size = min(BET_SIZE[street], max_bet)
             if isinstance(choice, tuple):
                 if (len(choice) != 2 or choice[0] != "raise"
                         or type(choice[1]) is not int
-                        or not BET_SIZE[street] <= choice[1] <= MAX_BET):
-                    raise ValueError(f"Sized bets must be ('raise', whole chips from {BET_SIZE[street]} to {MAX_BET})")
+                        or not min_bet <= choice[1] <= max_bet or choice[1] <= 0):
+                    raise ValueError(f"Sized bets must be ('raise', whole chips from {min_bet} to {max_bet})")
                 action, bet_size = choice
             else:
                 action = choice
@@ -187,3 +201,161 @@ def play_hand(policy: Policy, seed: int, style: str = "tight",
     emit("end", result=result, winner=winner, showdown=True,
          opponent_hole=holes[1], agent_hand=agent_hand, opponent_hand=opponent_hand)
     return result
+
+
+def opponent_label(actor: int, count: int) -> str:
+    if actor == 1:
+        return "You"
+    return "Model" if count == 1 else f"Model {1 if actor == 0 else actor}"
+
+
+def table_opponents(policy: Policy, count: int, difficulty: str, seed: int) -> tuple[Policy, ...]:
+    """Vary model use with reproducible mistakes; these are not strength ratings."""
+    if type(count) is not int or not 1 <= count <= MAX_OPPONENTS:
+        raise ValueError(f"Choose 1–{MAX_OPPONENTS} opponents.")
+    if not isinstance(difficulty, str) or difficulty not in DIFFICULTIES:
+        raise ValueError("Choose Easy, Normal, or Hard difficulty.")
+    opponents = []
+    for index in range(count):
+        rng = random.Random(seed + 10_007 * (index + 1))
+
+        def decide(features, legal, rng=rng):
+            if rng.random() < DIFFICULTIES[difficulty]:
+                return rng.choice(legal)
+            return policy(features, legal)
+
+        opponents.append(decide)
+    return tuple(opponents)
+
+
+def play_table(opponents: tuple[Policy, ...], human: Policy, seed: int,
+               effective_stack: int, on_event: EventSink | None = None) -> int:
+    """Play an interactive 2–7 seat hand and return the human's net chips.
+
+    Seat 1 is human; seats 0 and 2 onward are models. Equal effective stacks
+    avoid side pots. Raises have no per-street count limit. A short all-in
+    does not reopen raising for players who already acted. Training continues
+    to use play_hand's original rules and observation shape.
+    """
+    count = len(opponents)
+    if not 1 <= count <= MAX_OPPONENTS:
+        raise ValueError(f"Choose 1–{MAX_OPPONENTS} opponents.")
+    if type(effective_stack) is not int or effective_stack < 1:
+        raise ValueError("Effective stack must be a positive whole-chip amount")
+    policies = [opponents[0], human, *opponents[1:]]
+    seats = len(policies)
+    rng = random.Random(seed)
+    deck = [(rank, suit) for suit in range(4) for rank in range(2, 15)]
+    rng.shuffle(deck)
+    holes = [tuple(deck.pop() for _ in range(2)) for _ in policies]
+    board: tuple[Card, ...] = ()
+    paid = [1] * seats
+    active = set(range(seats))
+    pot = seats
+
+    def emit(kind, **details):
+        if on_event:
+            on_event({"kind": kind, **details})
+
+    def finish(showdown):
+        ranks = {actor: best_hand(holes[actor] + board) for actor in active} if showdown else {}
+        best = max(ranks.values()) if ranks else None
+        winners = sorted(actor for actor in active if not showdown or ranks[actor] == best)
+        payouts = [0] * seats
+        share, remainder = divmod(pot, len(winners))
+        for actor in winners:
+            payouts[actor] = share
+        # Give odd chips clockwise from the first seat, deterministically.
+        order = sorted(winners, key=lambda actor: (actor - seed) % seats)
+        for actor in order[:remainder]:
+            payouts[actor] += 1
+        net = payouts[1] - paid[1]
+        title = ("You win" if winners == [1] else "Split pot" if len(winners) > 1
+                 else f"{opponent_label(winners[0], count)} wins")
+        categories = ("high card", "pair", "two pair", "three of a kind", "straight",
+                      "flush", "full house", "four of a kind", "straight flush")
+        detail = "The hand ended with a fold."
+        if showdown:
+            human_text = f"Your {categories[ranks[1][0]]}." if 1 in ranks else "You folded."
+            detail = f"{human_text} Winning hand: {categories[best[0]]}."
+        emit("end", result=-net, winner=winners[0] if len(winners) == 1 else None,
+             winners=winners, showdown=showdown, paid=paid.copy(), payouts=payouts,
+             active=sorted(active), opponent_count=count, title=title, detail=detail,
+             revealed={actor: holes[actor] for actor in active if actor != 1} if showdown else {})
+        return net
+
+    emit("start", seed=seed, agent_hole=holes[0], opponent_hole=holes[1], pot=pot,
+         players=[{"actor": actor, "hole": hole} for actor, hole in enumerate(holes)])
+    for street, new_cards in enumerate(STREETS):
+        board += tuple(deck.pop() for _ in range(new_cards))
+        emit("street", street=street, board=board, pot=pot)
+        street_paid = [0] * seats
+        target = 0
+        last_raise = BET_SIZE[street]
+        raise_rights = active.copy()
+        pending = {actor for actor in active if paid[actor] < effective_stack}
+        actor = seed % seats
+        if pending:
+            while actor not in pending:
+                actor = (actor + 1) % seats
+        first_actor = actor
+        while pending:
+            if actor not in pending:
+                actor = (actor + 1) % seats
+                continue
+            to_call = target - street_paid[actor]
+            max_bet = min(MAX_BET, effective_stack - paid[actor] - to_call)
+            min_bet = min(last_raise, max_bet)
+            raise_disabled_reason = None
+            if max_bet <= 0:
+                raise_disabled_reason = "Your remaining chips are needed to call."
+            elif actor not in raise_rights:
+                raise_disabled_reason = "A short all-in did not reopen raising."
+            elif not any(paid[other] < effective_stack for other in active - {actor}):
+                raise_disabled_reason = "All remaining opponents are all-in."
+            can_raise = raise_disabled_reason is None
+            legal = ("fold", "call") if actor == 1 or to_call else ("call",)
+            if can_raise:
+                legal += ("raise",)
+            features = observation(holes[actor], board, street, to_call, pot, can_raise, actor == first_actor)
+            emit("turn", actor=actor, legal=legal, to_call=to_call, min_bet=min_bet,
+                 max_bet=max_bet, raise_disabled_reason=raise_disabled_reason,
+                 balance=effective_stack - paid[actor])
+            choice = policies[actor](features, legal)
+            increment = min_bet
+            if isinstance(choice, tuple):
+                if (len(choice) != 2 or choice[0] != "raise" or type(choice[1]) is not int
+                        or not 0 < min_bet <= choice[1] <= max_bet):
+                    raise ValueError(f"Raise by a whole amount from ${min_bet} to ${max_bet}.")
+                action, increment = choice
+            else:
+                action = choice
+            if action not in legal:
+                raise ValueError(f"Illegal action {action!r}; legal actions: {legal}")
+            pending.discard(actor)
+            if action == "fold":
+                active.remove(actor)
+                raise_rights.discard(actor)
+                emit("action", actor=actor, action="fold", amount=0, pot=pot, all_in=False)
+                if len(active) == 1:
+                    return finish(False)
+            else:
+                amount = to_call + increment if action == "raise" else to_call
+                paid[actor] += amount
+                street_paid[actor] += amount
+                pot += amount
+                if action == "raise":
+                    target = street_paid[actor]
+                    if increment >= last_raise:
+                        last_raise = increment
+                        raise_rights = active - {actor}
+                    else:
+                        raise_rights.discard(actor)
+                    pending = {other for other in active - {actor} if paid[other] < effective_stack}
+                else:
+                    raise_rights.discard(actor)
+                name = ("raise" if to_call else "bet") if action == "raise" else "call" if to_call else "check"
+                emit("action", actor=actor, action=name, amount=amount, pot=pot,
+                     all_in=paid[actor] == effective_stack)
+            actor = (actor + 1) % seats
+    return finish(True)
