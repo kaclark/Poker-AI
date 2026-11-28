@@ -4,6 +4,18 @@ const $ = (id) => document.getElementById(id);
 const money = (amount) => `$${amount.toLocaleString("en-US")}`;
 const signedMoney = (amount) => `${amount < 0 ? "−" : "+"}${money(Math.abs(amount))}`;
 let state = null;
+let runtime;
+let runtimeBroken = false;
+let requestCounter = 0;
+const requests = new Map();
+
+function request(command) {
+  return new Promise((resolve, reject) => {
+    const id = ++requestCounter;
+    requests.set(id, { resolve, reject });
+    runtime.postMessage({ id, command });
+  });
+}
 let pending = false;
 let modelsKey = "";
 let noticeKey = "";
@@ -93,6 +105,7 @@ function renderOpponents() {
 }
 
 function render(next) {
+  if (runtimeBroken) return;
   if (state && next.revision < state.revision) return;
   const oldPot = state?.pot;
   if (next.phase === "ready" && state?.hands) $("bet").value = 2;
@@ -128,7 +141,7 @@ function render(next) {
   $("deal").disabled = active || pending || gameover || !state.models.length;
   $("deal").textContent = gameover ? "Out of chips" : active ? "Hand in progress" : "Deal hand";
   $("status").textContent = gameover ? "Your stack is empty. Start a fresh $200 game to try again."
-    : !state.models.length ? "No models yet. Train a model, then refresh this page."
+    : !state.models.length ? "No models yet. Train a model and rebuild the static site."
     : yourTurn ? (state.to_call ? `${money(state.to_call)} to call. ${legal.includes("raise") ? "Call, raise, or fold." : "Call or fold."}` : "Your turn. Check, bet, or fold.")
     : active && state.human_folded ? "You folded. The remaining opponents are finishing the hand."
     : active ? (state.balance === 0 ? "You’re all-in. Let’s see the rest of the board." : "The hand is playing out…")
@@ -203,15 +216,13 @@ function render(next) {
   if (state.error) errorMessage(state.error);
 }
 
-async function mutate(path, data) {
+async function mutate(command, data) {
   if (pending) return;
   pending = true;
   if (state) render(state);
   errorMessage();
   try {
-    const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
-    const next = await response.json();
-    if (!response.ok) throw new Error(next.error || "Unable to complete that action.");
+    const next = await request({ command, ...data });
     pending = false;
     render(next);
   } catch (error) {
@@ -222,10 +233,10 @@ async function mutate(path, data) {
   }
 }
 
-$("deal").addEventListener("click", () => mutate("/api/deal", { model: $("model").value,
+$("deal").addEventListener("click", () => mutate("deal", { model: $("model").value,
   opponent_count: Number($("opponent-count").value), difficulty: $("difficulty").value }));
-$("new-game").addEventListener("click", () => mutate("/api/reset", {}));
-$("restart").addEventListener("click", () => mutate("/api/reset", {}));
+$("new-game").addEventListener("click", () => mutate("reset", {}));
+$("restart").addEventListener("click", () => mutate("reset", {}));
 $("dismiss").addEventListener("click", () => { $("outcome").hidden = true; });
 $("bet").addEventListener("input", updateBetLabel);
 for (const action of ["fold", "call", "raise"]) {
@@ -237,7 +248,7 @@ for (const action of ["fold", "call", "raise"]) {
       $("bet").focus();
       return;
     }
-    mutate("/api/action", { action, amount, turn_id: state.turn_id });
+    mutate("action", { action, amount, turn_id: state.turn_id });
   });
 }
 document.querySelectorAll("[data-bet]").forEach((button) => {
@@ -252,19 +263,34 @@ const applyMotion = () => document.body.classList.toggle("reduced-motion", !$("m
 $("motion").addEventListener("change", applyMotion);
 applyMotion();
 
-let disconnected = false;
-async function poll() {
-  try {
-    const response = await fetch("/api/state");
-    const next = await response.json();
-    if (!response.ok) throw new Error(next.error);
-    if (disconnected) errorMessage();
-    disconnected = false;
-    render(next);
-  } catch (_error) {
-    disconnected = true;
-    errorMessage("Connection lost. Keep web.py running; the table will reconnect automatically.");
-  }
-  setTimeout(poll, disconnected ? 1200 : 250);
+function runtimeFailure(message) {
+  runtimeBroken = true;
+  errorMessage(message);
+  for (const { reject } of requests.values()) reject(new Error(message));
+  requests.clear();
+  document.querySelectorAll("button, select, input").forEach((control) => { control.disabled = true; });
+  $("status").textContent = "Reload the page to restart the browser runtime.";
 }
-poll();
+
+// No API requests: the worker owns the entire table and trained-model inference.
+if (location.protocol === "file:") {
+  runtimeFailure("Open this site through a static HTTP/HTTPS host, rather than opening index.html directly.");
+} else {
+  $("new-game").disabled = true;
+  $("model").disabled = true;
+  $("opponent-count").disabled = true;
+  $("difficulty").disabled = true;
+  runtime = new Worker(new URL("worker.js", document.baseURI), { type: "module" });
+  runtime.onmessage = ({ data }) => {
+    if (data.type === "loading") $("status").textContent = data.message;
+    else if (data.type === "fatal") runtimeFailure(data.error);
+    else if (data.type === "response") {
+      const task = requests.get(data.id);
+      if (!task) return;
+      requests.delete(data.id);
+      if (data.error) task.reject(new Error(data.error));
+      else task.resolve(data.state);
+    } else if (data.type === "ready" || data.type === "state") render(data.state);
+  };
+  runtime.onerror = (event) => runtimeFailure(event.message || "Could not start the browser runtime. Check your connection and reload.");
+}

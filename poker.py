@@ -230,32 +230,43 @@ def table_opponents(policy: Policy, count: int, difficulty: str, seed: int) -> t
 
 def play_table(opponents: tuple[Policy, ...], human: Policy, seed: int,
                effective_stack: int, on_event: EventSink | None = None) -> int:
-    """Play an interactive 2–7 seat hand and return the human's net chips.
+    """Drive the shared table engine with synchronous policies (desktop play)."""
+    policies = [opponents[0], human, *opponents[1:]] if opponents else []
+    hand = table_events(len(opponents), seed, effective_stack)
+    event = next(hand)
+    while True:
+        if on_event:
+            on_event(event)
+        if event["kind"] == "end":
+            return -event["result"]
+        if event["kind"] == "turn":
+            choice = policies[event["actor"]](event["features"], event["legal"])
+            event = hand.send(choice)
+        else:
+            event = next(hand)
+
+
+def table_events(count: int, seed: int, effective_stack: int):
+    """Yield table events; send an action back for each turn event.
 
     Seat 1 is human; seats 0 and 2 onward are models. Equal effective stacks
     avoid side pots. Raises have no per-street count limit. A short all-in
     does not reopen raising for players who already acted. Training continues
     to use play_hand's original rules and observation shape.
     """
-    count = len(opponents)
-    if not 1 <= count <= MAX_OPPONENTS:
+    if type(count) is not int or not 1 <= count <= MAX_OPPONENTS:
         raise ValueError(f"Choose 1–{MAX_OPPONENTS} opponents.")
     if type(effective_stack) is not int or effective_stack < 1:
         raise ValueError("Effective stack must be a positive whole-chip amount")
-    policies = [opponents[0], human, *opponents[1:]]
-    seats = len(policies)
+    seats = count + 1
     rng = random.Random(seed)
     deck = [(rank, suit) for suit in range(4) for rank in range(2, 15)]
     rng.shuffle(deck)
-    holes = [tuple(deck.pop() for _ in range(2)) for _ in policies]
+    holes = [tuple(deck.pop() for _ in range(2)) for _ in range(seats)]
     board: tuple[Card, ...] = ()
     paid = [1] * seats
     active = set(range(seats))
     pot = seats
-
-    def emit(kind, **details):
-        if on_event:
-            on_event({"kind": kind, **details})
 
     def finish(showdown):
         ranks = {actor: best_hand(holes[actor] + board) for actor in active} if showdown else {}
@@ -278,17 +289,16 @@ def play_table(opponents: tuple[Policy, ...], human: Policy, seed: int,
         if showdown:
             human_text = f"Your {categories[ranks[1][0]]}." if 1 in ranks else "You folded."
             detail = f"{human_text} Winning hand: {categories[best[0]]}."
-        emit("end", result=-net, winner=winners[0] if len(winners) == 1 else None,
-             winners=winners, showdown=showdown, paid=paid.copy(), payouts=payouts,
-             active=sorted(active), opponent_count=count, title=title, detail=detail,
-             revealed={actor: holes[actor] for actor in active if actor != 1} if showdown else {})
-        return net
+        return dict(kind="end", result=-net, winner=winners[0] if len(winners) == 1 else None,
+                    winners=winners, showdown=showdown, paid=paid.copy(), payouts=payouts,
+                    active=sorted(active), opponent_count=count, title=title, detail=detail,
+                    revealed={actor: holes[actor] for actor in active if actor != 1} if showdown else {})
 
-    emit("start", seed=seed, agent_hole=holes[0], opponent_hole=holes[1], pot=pot,
-         players=[{"actor": actor, "hole": hole} for actor, hole in enumerate(holes)])
+    yield dict(kind="start", seed=seed, agent_hole=holes[0], opponent_hole=holes[1], pot=pot,
+               players=[{"actor": actor, "hole": hole} for actor, hole in enumerate(holes)])
     for street, new_cards in enumerate(STREETS):
         board += tuple(deck.pop() for _ in range(new_cards))
-        emit("street", street=street, board=board, pot=pot)
+        yield dict(kind="street", street=street, board=board, pot=pot)
         street_paid = [0] * seats
         target = 0
         last_raise = BET_SIZE[street]
@@ -318,10 +328,9 @@ def play_table(opponents: tuple[Policy, ...], human: Policy, seed: int,
             if can_raise:
                 legal += ("raise",)
             features = observation(holes[actor], board, street, to_call, pot, can_raise, actor == first_actor)
-            emit("turn", actor=actor, legal=legal, to_call=to_call, min_bet=min_bet,
-                 max_bet=max_bet, raise_disabled_reason=raise_disabled_reason,
-                 balance=effective_stack - paid[actor])
-            choice = policies[actor](features, legal)
+            choice = yield dict(kind="turn", actor=actor, legal=legal, to_call=to_call, min_bet=min_bet,
+                                max_bet=max_bet, raise_disabled_reason=raise_disabled_reason,
+                                balance=effective_stack - paid[actor], features=features)
             increment = min_bet
             if isinstance(choice, tuple):
                 if (len(choice) != 2 or choice[0] != "raise" or type(choice[1]) is not int
@@ -336,9 +345,10 @@ def play_table(opponents: tuple[Policy, ...], human: Policy, seed: int,
             if action == "fold":
                 active.remove(actor)
                 raise_rights.discard(actor)
-                emit("action", actor=actor, action="fold", amount=0, pot=pot, all_in=False)
+                yield dict(kind="action", actor=actor, action="fold", amount=0, pot=pot, all_in=False)
                 if len(active) == 1:
-                    return finish(False)
+                    yield finish(False)
+                    return
             else:
                 amount = to_call + increment if action == "raise" else to_call
                 paid[actor] += amount
@@ -355,7 +365,7 @@ def play_table(opponents: tuple[Policy, ...], human: Policy, seed: int,
                 else:
                     raise_rights.discard(actor)
                 name = ("raise" if to_call else "bet") if action == "raise" else "call" if to_call else "check"
-                emit("action", actor=actor, action=name, amount=amount, pot=pot,
-                     all_in=paid[actor] == effective_stack)
+                yield dict(kind="action", actor=actor, action=name, amount=amount, pot=pot,
+                           all_in=paid[actor] == effective_stack)
             actor = (actor + 1) % seats
-    return finish(True)
+    yield finish(True)

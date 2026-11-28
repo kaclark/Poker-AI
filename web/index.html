@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b1914">
   <title>Poker / AI — The browser table</title>
-  <link rel="stylesheet" href="/style.css">
-  <script src="/app.js" defer></script>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./app.js" defer></script>
 </head>
 <body>
   <div class="app">
@@ -34,7 +34,7 @@
       <aside class="sidebar" aria-label="Game controls">
         <div class="opponent-picker"><label class="eyebrow" for="model">YOUR OPPONENT</label><div class="select-wrap"><select id="model"><option>Loading models…</option></select></div><p class="muted">Choose a saved generation to change your opponent.</p></div>
         <div class="table-options"><div><label for="opponent-count">Opponents</label><div class="select-wrap"><select id="opponent-count"><option value="1">1 opponent</option><option value="2">2 opponents</option><option value="3">3 opponents</option><option value="4">4 opponents</option><option value="5">5 opponents</option><option value="6">6 opponents</option></select></div></div><div><label for="difficulty">Difficulty</label><div class="select-wrap"><select id="difficulty"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard" selected>Hard</option></select></div></div><p>Hard uses the trained model. Easier levels add random mistakes.</p></div>
-        <section class="move-panel"><div class="move-heading"><span class="eyebrow">YOUR MOVE</span><span id="turn-indicator" class="turn-indicator">WAITING</span></div><p id="status" class="status">Connecting to your table…</p>
+        <section class="move-panel"><div class="move-heading"><span class="eyebrow">YOUR MOVE</span><span id="turn-indicator" class="turn-indicator">WAITING</span></div><p id="status" class="status">Loading the browser runtime…</p>
           <div class="bet-heading"><label id="bet-label" for="bet">Bet amount</label><div class="amount-input"><span>$</span><input id="bet" type="number" min="2" max="100" step="1" value="2" inputmode="numeric" disabled></div></div>
           <div class="presets" aria-label="Quick bet amounts"><button data-bet="min" disabled>Min</button><button data-bet="10" disabled>$10</button><button data-bet="25" disabled>$25</button><button data-bet="max" disabled>Max</button></div>
           <p id="bet-hint" class="bet-hint">$2–$100 per bet, limited to your chips.</p>
@@ -43,7 +43,7 @@
           <p id="session" class="session-note">A fresh $200 stack. Make it last.</p>
         </section>
         <section class="history-panel"><div class="history-heading"><h2 class="eyebrow">HAND HISTORY</h2><span id="history-count">0 actions</span></div><ol id="history" aria-label="Hand history"><li class="empty-history">Every decision tells a story.<br>Your first hand starts here.</li></ol></section>
-        <div class="preferences"><label class="motion-label"><input id="motion" type="checkbox" checked><span>Table animations</span></label><span>Local table · private session</span></div>
+        <div class="preferences"><label class="motion-label"><input id="motion" type="checkbox" checked><span>Table animations</span></label><span>Runs in your browser</span></div>
       </aside>
     </main>
   </div>

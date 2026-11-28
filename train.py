@@ -9,6 +9,7 @@ import random
 
 import neat
 
+from model_io import network_policy
 from poker import play_hand
 from viewer import watch_hand
 
@@ -19,13 +20,6 @@ CONFIG = ROOT / "neat_config.ini"
 def load_config() -> neat.Config:
     return neat.Config(neat.DefaultGenome, neat.DefaultReproduction,
                        neat.DefaultSpeciesSet, neat.DefaultStagnation, str(CONFIG))
-
-
-def network_policy(network):
-    def decide(features, legal):
-        scores = network.activate(features)
-        return max(legal, key=lambda action: scores[("fold", "call", "raise").index(action)])
-    return decide
 
 
 def score(network, hands: int, seed: int) -> float:

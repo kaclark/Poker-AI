@@ -17,11 +17,27 @@ uv run train.py watch --model winner.pkl --hands 5
 
 ## Play in your browser
 
+Train first using the commands above, then build a static site from your trained model:
+
 ```bash
-uv run web.py --open
+uv run web.py --model winner.pkl
 ```
 
-This starts a local table at **http://127.0.0.1:8000** and opens your browser. No Tcl/Tk, Node, or additional Python packages are required. Choose a saved model, **1–6 opponents**, and a **difficulty**, then click **Deal hand**. These settings can change between hands. The responsive table includes chip animations, hand history, and dismissible results in the window's **top-right corner**.
+Upload the **contents of `dist/`** to a static host such as GitHub Pages, Netlify, or Cloudflare Pages. Python runs through **Pyodide/WebAssembly in a browser worker**; the poker engine and the real `neat-python` feed-forward network run there. No gameplay API, Python application server, or training process runs on the host. The existing HTML/CSS interface stays responsive while opponents make decisions.
+
+![Browser poker game running the trained NEAT model in Pyodide with six opponents](docs/screenshots/browser-hand.png)
+
+For a local preview:
+
+```bash
+uv run web.py --model winner.pkl --open
+```
+
+This builds the site and opens a simple static file server at **http://127.0.0.1:8000**. Any static HTTP/HTTPS server can serve the output; opening `index.html` directly with `file://` does not work. Choose **1–6 opponents** and a **difficulty**, then click **Deal hand**. These settings can change between hands. The responsive table includes chip animations, hand history, and dismissible results in the window's **top-right corner**.
+
+Run `uv run web.py` without `--model` to include every local model in the repository root and `models/`, or repeat `--model` to select several. Rebuild and upload `dist/` again after training new models. The build exports weights, biases, activation/aggregation functions, and evolved hidden nodes to JSON, and bundles the installed NEAT implementation with its license. Trusted pickle files are read only during the local build; none are shipped to or deserialized in the browser.
+
+The first load downloads Pyodide **314.0.8** from jsDelivr, plus the bundled engine and model graphs. An internet connection to that CDN is required to initialize; after loading, hands run entirely in the browser without network requests. There is no backend fallback.
 
 **Hard** always uses the selected trained model. **Normal** substitutes a random legal action on 20% of decisions; **Easy** does so on 55%. Each opponent has an independent random stream. These are mistake settings, not measured skill ratings; the models were trained for heads-up play.
 
@@ -31,15 +47,7 @@ The usual minimum bet is $2 before the turn and $4 on the turn/river. A raise mu
 
 Every opponent's contribution is capped at your stack at the start of each hand, so all-ins can be fully matched without side pots. Once all remaining players are all-in, the board runs out without more decisions. Folded players cannot win the pot and their cards stay hidden. Ties split the pot, with odd chips assigned clockwise from the first seat. **Game Over** appears at $0; **Start a new $200 game** resets the bankroll and retains your table settings.
 
-Balances live in server memory. Refreshing keeps the session; tabs in the same browser share it. Restarting the server, an hour of inactivity, or **New game** starts over. Only models in the repository root and `models/` appear in the picker. Load only model files you trust.
-
-For an alternate port, use `uv run web.py --port 8080`. Optional local HTTPS requires your own certificate and matching private key:
-
-```bash
-uv run web.py --certfile /path/to/cert.pem --keyfile /path/to/key.pem --open
-```
-
-The certificate must cover the address you open and be trusted by your browser. This is a local prototype bound to `127.0.0.1`; it is not a public hosted site.
+Each tab has its own in-memory bankroll and game. Refreshing the page or **New game** starts a fresh $200 session. All cards and trained model weights live on the client; this is a play-money game, not a server-authoritative multiplayer table. For HTTPS, use your static host's normal certificate and hosting configuration.
 
 ## Play on the desktop
 
@@ -92,13 +100,12 @@ The baseline opponent is intentionally simple. Positive results against it do no
 uv run python -m unittest discover -v
 ```
 
-Tests cover rankings, reproducibility, one to six opponents, difficulties, re-raises, free folds, split pots and odd chips, finite-stack settlement, all-in runouts, game over/restart, stale clicks across hands, browser session isolation, hidden cards, and HTTP boundaries. Desktop interaction tests also check notice placement and require Tcl/Tk and a display; they skip when either is unavailable.
+Tests cover rankings, reproducibility, one to six opponents, difficulties, re-raises, free folds, split pots and odd chips, finite-stack settlement, all-in runouts, game over/restart, stale clicks across hands, independent browser sessions, hidden cards, static site packaging, and exact NEAT output parity after JSON export (including hidden nodes). Desktop interaction tests also check notice placement and require Tcl/Tk and a display; they skip when either is unavailable.
 
-## Publish
-
-After creating an empty `kaclark/Poker-AI` repository on GitHub:
+## Publish the browser game
 
 ```bash
-git remote add origin git@github.com:kaclark/Poker-AI.git
-git push -u origin main
+uv run web.py --model winner.pkl
 ```
+
+Deploy `dist/` as the static site root. Subdirectory hosting is supported because asset URLs are relative. The output includes the HTML/CSS/JavaScript, Python engine, bundled NEAT package and license, JSON models, and a model manifest. It contains no pickle files. `dist/` is generated and ignored by Git.

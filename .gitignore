@@ -4,3 +4,4 @@ __pycache__/
 winner.pkl
 *.pkl
 models/
+dist/

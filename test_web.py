@@ -1,174 +1,172 @@
-"""Browser sessions and HTTP boundaries, without a desktop dependency."""
+"""Static builds and browser sessions, using the same Python code as Pyodide."""
 
-import http.client
 import json
-import threading
-import time
+from pathlib import Path
+import pickle
+import random
+import tempfile
 import unittest
+from zipfile import ZipFile
 
-from poker import play_hand
-from web import GameSession, PokerServer, load_policy
+import neat
+
+from browser_game import BrowserGame
+from model_io import export_network, load_export, network_policy
+from poker import play_table, table_opponents
+from train import load_config
+from web import build_site
 
 
-def always_bet(_features, legal):
-    return "raise" if "raise" in legal else "call"
+def trained_network():
+    rng = random.getstate()
+    random.seed(42)
+    try:
+        config = load_config()
+        config.genome_config.innovation_tracker = neat.InnovationTracker()
+        genome = neat.DefaultGenome(1)
+        genome.configure_new(config.genome_config)
+        genome.mutate_add_node(config.genome_config)
+        return genome, neat.nn.FeedForwardNetwork.create(genome, config)
+    finally:
+        random.setstate(rng)
+
+
+class ExportTests(unittest.TestCase):
+    def test_neat_outputs_and_legal_choices_survive_json_export_with_hidden_nodes(self):
+        _genome, original = trained_network()
+        data = json.loads(json.dumps(export_network(original), allow_nan=False))
+        restored = load_export(data)
+        self.assertGreater(len(restored.node_evals), 3)
+        rng = random.Random(9001)
+        for _ in range(100):
+            features = [rng.uniform(-1, 1) for _ in range(12)]
+            self.assertEqual(original.activate(features), restored.activate(features))
+            for legal in (("fold", "call", "raise"), ("call",), ("fold", "call")):
+                self.assertEqual(network_policy(original)(features, legal),
+                                 network_policy(restored)(features, legal))
+
+    def test_rejects_mismatched_model_format(self):
+        data = export_network(trained_network()[1])
+        for change in ({"format": 2}, {"features": []}, {"outputs": [0]}, {"actions": []}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                load_export({**data, **change})
+
+    def test_build_includes_only_static_assets_and_json_models(self):
+        genome, _network = trained_network()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            model = root / "trained.pkl"
+            with model.open("wb") as file:
+                pickle.dump(genome, file)
+            output = root / "site"
+            manifest = build_site(output, [model])
+            self.assertEqual(manifest["models"][0]["name"], "trained.pkl")
+            self.assertEqual(manifest["neat_version"], neat.__version__)
+            exported = json.loads((output / manifest["models"][0]["url"]).read_text())
+            self.assertEqual(len(load_export(exported).activate([0] * 12)), 3)
+            for file in ("index.html", "app.js", "worker.js", "style.css", "runtime/poker.py",
+                         "runtime/browser_game.py", "runtime/model_io.py", "runtime/NEAT-LICENSE.txt"):
+                self.assertTrue((output / file).is_file(), file)
+            self.assertFalse(list(output.rglob("*.pkl")))
+            with ZipFile(output / "runtime/neat.zip") as archive:
+                self.assertIn("neat/nn/feed_forward.py", archive.namelist())
+            html = (output / "index.html").read_text()
+            self.assertIn('src="./app.js"', html)
+            self.assertNotIn('href="/', html)
+            self.assertNotIn("/api/", (output / "app.js").read_text())
+
+    def test_build_requires_a_pretrained_model(self):
+        with tempfile.TemporaryDirectory() as directory, self.assertRaises(ValueError):
+            build_site(Path(directory), [])
 
 
 class SessionTests(unittest.TestCase):
     def setUp(self):
-        self.game = GameSession(policy_loader=lambda _name: always_bet, pace=0)
+        self.model = export_network(trained_network()[1])
+        self.game = BrowserGame({"trained.json": self.model}, seed=0)
 
-    def tearDown(self):
-        self.game.close()
+    def advance(self):
+        for _ in range(10000):
+            if self.game.state["phase"] != "playing":
+                return self.game.snapshot()
+            self.game.step()
+        self.fail("Hand failed to reach a decision or settle")
 
-    def wait_for(self, *phases):
-        deadline = time.monotonic() + 3
-        while time.monotonic() < deadline:
-            state = self.game.snapshot()
-            if state["phase"] in phases:
-                return state
-            time.sleep(0.002)
-        self.fail(f"Session did not reach {phases}: {self.game.snapshot()}")
+    def test_browser_and_desktop_settle_identically_for_one_to_six_opponents(self):
+        for count in range(1, 7):
+            for stack in (1, 2, 200):
+                for seed in (0, 1, 42):
+                    with self.subTest(count=count, stack=stack, seed=seed):
+                        self.game = BrowserGame({"trained.json": self.model}, seed=seed - 1)
+                        self.game.state["balance"] = stack
+                        self.game.deal("trained.json", count, "normal")
+                        state = self.advance()
+                        while state["phase"] == "decision":
+                            self.game.act("call", None, state["turn_id"])
+                            state = self.advance()
+                        opponents = table_opponents(network_policy(load_export(self.model)), count, "normal", seed)
+                        net = play_table(opponents, lambda _features, _legal: "call", seed, stack)
+                        self.assertEqual(state["balance"], stack + net)
+                        self.assertEqual(state["result"]["net"], net)
+                        self.assertEqual(len(state["board"]), 5)
+                        self.assertEqual(state["phase"], "gameover" if stack + net == 0 else "finished")
 
-    def test_bankroll_game_over_and_restart(self):
-        seed = next(seed for seed in range(100) if play_hand(
-            always_bet, seed, opponent_policy=lambda _features, _legal: "call", effective_stack=2) == 2)
-        self.game.seed_base = seed - 1
-        self.game.state["balance"] = 2
-        self.game.deal("test.pkl")
-        state = self.wait_for("decision")
-        self.assertEqual(state["model_hole"], [None, None])
-        self.assertEqual(state["balance"], 1)
-        self.game.act("call", None, state["turn_id"])
-        end = self.wait_for("gameover")
-        self.assertEqual(end["balance"], 0)
-        self.assertEqual(end["legal"], [])
-        self.assertNotIn(None, end["model_hole"])
-        with self.assertRaises(ValueError):
-            self.game.deal("test.pkl")
-        self.game.reset()
-        self.assertEqual(self.game.snapshot()["balance"], 200)
-        self.assertEqual(self.game.snapshot()["hands"], 0)
-        self.assertEqual(self.game.snapshot()["phase"], "ready")
-
-    def test_invalid_amounts_and_duplicate_actions_do_not_spend_chips(self):
-        self.game.seed_base = 0  # human acts first on seed 1
-        self.game.deal("test.pkl")
-        state = self.wait_for("decision")
-        turn = state["turn_id"]
+    def test_invalid_bets_and_stale_turns_leave_chips_and_decision_unchanged(self):
+        self.game.deal("trained.json")  # seed 1: human first
+        state = self.advance()
         for amount in (0, -1, 101, 2.5, True):
             with self.subTest(amount=amount), self.assertRaises(ValueError):
-                self.game.act("raise", amount, turn)
-            self.assertEqual(self.game.snapshot()["balance"], 199)
+                self.game.act("raise", amount, state["turn_id"])
+            self.assertEqual(self.game.snapshot(), state)
+        self.game.act("raise", 25, state["turn_id"])
+        self.assertEqual(self.game.state["balance"], 174)
+        with self.assertRaises(ValueError):
+            self.game.act("raise", 25, state["turn_id"])
         with self.assertRaises(ValueError):
             self.game.reset()
-        with self.assertRaises(ValueError):
-            self.game.deal("test.pkl")
-        self.game.act("raise", 100, turn)
-        with self.assertRaises(ValueError):
-            self.game.act("raise", 100, turn)
-        state = self.wait_for("decision", "finished", "gameover")
-        if state["phase"] == "decision":
-            self.assertLessEqual(state["max_bet"], state["balance"])
 
-    def test_fold_keeps_model_cards_hidden_and_only_loses_committed_chips(self):
-        self.game.seed_base = 1  # model acts first on seed 2
-        self.game.deal("test.pkl")
-        state = self.wait_for("decision")
-        self.game.act("fold", None, state["turn_id"])
-        end = self.wait_for("finished")
-        self.assertEqual(end["balance"], 199)
-        self.assertEqual(end["model_hole"], [None, None])
-        self.assertEqual(end["result"]["net"], -1)
-
-    def test_cannot_load_arbitrary_pickle_paths(self):
-        for name in ("../winner.pkl", "/tmp/unknown.pkl", "web.py"):
-            with self.subTest(name=name), self.assertRaises(ValueError):
-                load_policy(name)
-
-    def test_multi_opponent_settings_and_hidden_cards_survive_reset(self):
-        self.game.seed_base = 0
-        self.game.deal("test.pkl", 6, "hard")
-        state = self.wait_for("decision")
-        self.assertEqual(state["opponent_count"], 6)
-        self.assertEqual(state["difficulty"], "hard")
-        self.assertEqual(len(state["opponents"]), 6)
+    def test_fold_hides_cards_and_new_game_preserves_settings(self):
+        self.game.deal("trained.json", 6, "hard")
+        state = self.advance()
         self.assertTrue(all(opponent["cards"] == [None, None] for opponent in state["opponents"]))
+        self.game.act("fold", None, state["turn_id"])
+        state = self.advance()
         self.assertEqual(state["balance"], 199)
-        self.game.act("fold", None, state["turn_id"])
-        end = self.wait_for("finished")
-        self.assertEqual(end["balance"], 199)
-        self.assertEqual(len(end["opponents"]), 6)
+        self.assertEqual(state["result"]["net"], -1)
+        self.assertNotIn(1, state["result"]["winners"])
         self.game.reset()
-        state = self.game.snapshot()
-        self.assertEqual(state["opponent_count"], 6)
-        self.assertEqual(state["difficulty"], "hard")
-        self.assertEqual(state["balance"], 200)
-
-    def test_raises_and_folds_available_on_correct_turn_and_stale_hand_rejected(self):
-        self.game.seed_base = 1  # model opens on seed 2
-        self.game.deal("test.pkl")
-        state = self.wait_for("decision")
-        first_turn = state["turn_id"]
-        self.assertGreater(state["to_call"], 0)
-        self.assertIn("raise", state["legal"])
-        self.game.act("raise", state["min_bet"], first_turn)
-        state = self.wait_for("decision")
-        self.assertGreater(state["turn_id"], first_turn)
-        self.game.act("fold", None, state["turn_id"])
-        self.wait_for("finished", "gameover")
-        self.game.deal("test.pkl")
-        state = self.wait_for("decision")
-        self.assertIn("fold", state["legal"])
-        self.assertGreater(state["turn_id"], first_turn)
+        self.assertEqual(self.game.state["balance"], 200)
+        self.assertEqual(self.game.state["opponent_count"], 6)
+        self.assertEqual(self.game.state["difficulty"], "hard")
+        self.game.deal("trained.json", 6, "hard")
+        new_state = self.advance()
+        self.assertGreater(new_state["turn_id"], state["turn_id"])
         with self.assertRaises(ValueError):
-            self.game.act("fold", None, first_turn)
+            self.game.act("fold", None, state["turn_id"])
 
-    def test_invalid_settings_do_not_start_a_hand(self):
-        for count, difficulty in ((0, "hard"), (7, "hard"), (True, "hard"), (2, "unknown")):
+    def test_gameover_blocks_dealing_until_reset(self):
+        self.game.state["balance"] = 0
+        self.game.state["phase"] = "gameover"
+        with self.assertRaises(ValueError):
+            self.game.deal("trained.json")
+        self.game.reset()
+        self.assertEqual(self.game.state["balance"], 200)
+        self.game.deal("trained.json")
+        self.assertEqual(self.advance()["phase"], "decision")
+
+    def test_invalid_settings_and_models_do_not_start_a_hand(self):
+        for count, difficulty in ((0, "hard"), (7, "hard"), (True, "hard"), (1, "unknown")):
             with self.subTest(count=count, difficulty=difficulty), self.assertRaises(ValueError):
-                self.game.deal("test.pkl", count, difficulty)
-            self.assertEqual(self.game.snapshot()["hands"], 0)
+                self.game.deal("trained.json", count, difficulty)
+            self.assertEqual(self.game.state["hands"], 0)
+        with self.assertRaises(ValueError):
+            self.game.deal("../unknown.pkl")
 
-
-class HTTPTests(unittest.TestCase):
-    def setUp(self):
-        self.server = PokerServer(("127.0.0.1", 0))
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        self.thread.start()
-
-    def tearDown(self):
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join()
-
-    def request(self, method, path, data=None, headers=None):
-        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
-        body = json.dumps(data) if data is not None else None
-        request_headers = {"Content-Type": "application/json", **(headers or {})}
-        connection.request(method, path, body, request_headers)
-        response = connection.getresponse()
-        result = response.status, dict(response.getheaders()), response.read()
-        connection.close()
-        return result
-
-    def test_independent_cookie_sessions_start_with_200(self):
-        first = self.request("GET", "/api/state")
-        second = self.request("GET", "/api/state")
-        self.assertEqual(json.loads(first[2])["balance"], 200)
-        self.assertNotEqual(first[1]["Set-Cookie"], second[1]["Set-Cookie"])
-        cookie = first[1]["Set-Cookie"].split(";", 1)[0]
-        same = self.request("GET", "/api/state", headers={"Cookie": cookie})
-        self.assertNotIn("Set-Cookie", same[1])
-        self.assertIn("HttpOnly", first[1]["Set-Cookie"])
-
-    def test_http_serves_only_browser_assets_and_rejects_cross_origin_writes(self):
-        self.assertEqual(self.request("GET", "/")[0], 200)
-        self.assertEqual(self.request("GET", "/winner.pkl")[0], 404)
-        self.assertEqual(self.request("GET", "/../poker.py")[0], 404)
-        self.assertEqual(self.request("POST", "/api/reset", {}, {"Origin": "https://example.com"})[0], 403)
-        self.assertEqual(self.request("POST", "/api/deal", {"model": "../winner.pkl"})[0], 400)
-        self.assertEqual(self.request("GET", "/api/state", headers={"Host": "example.com"})[0], 403)
+    def test_json_commands_include_models_and_reject_unknown_operations(self):
+        state = json.loads(self.game.command('{"command":"state"}'))["state"]
+        self.assertEqual(state["models"], ["trained.json"])
+        with self.assertRaises(ValueError):
+            self.game.command('{"command":"unknown"}')
 
 
 if __name__ == "__main__":
