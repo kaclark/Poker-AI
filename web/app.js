@@ -125,7 +125,7 @@ function render(next) {
   const gameover = state.phase === "gameover";
   $("balance").textContent = money(state.balance);
   $("pot").textContent = money(state.pot);
-  $("street").textContent = gameover ? "GAME OVER" : state.street.toUpperCase();
+  $("street").textContent = gameover ? "GAME OVER" : state.phase === "ready" ? "" : state.street.toUpperCase();
   $("hand-number").textContent = state.hands ? `HAND ${String(state.hands).padStart(2, "0")}` : "";
   $("all-in").hidden = !(active && state.balance === 0);
   $("turn-indicator").textContent = gameover ? "GAME OVER" : yourTurn ? "YOUR TURN" : active ? "IN PLAY" : "READY";

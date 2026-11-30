@@ -36,7 +36,7 @@ class BrowserGame:
                       "model": self.state.get("model", ("winner.pkl" if "winner.pkl" in self.models else next(iter(self.models), ""))),
                       "opponent_count": count, "difficulty": self.state.get("difficulty", "hard"),
                       "opponents": self.empty_opponents(count), "pot": 0, "board": [],
-                      "human_hole": [], "model_hole": [], "street": "Ready to play", "legal": [],
+                      "human_hole": [], "model_hole": [], "street": "", "legal": [],
                       "to_call": 0, "min_bet": 2, "max_bet": MAX_BET,
                       "turn_id": self.turn_counter, "history": [], "result": None, "error": None,
                       "human_folded": False, "raise_disabled_reason": None}

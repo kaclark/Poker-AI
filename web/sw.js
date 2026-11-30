@@ -1,8 +1,8 @@
-const CACHE = "poker-ai-v6";
+const CACHE = "poker-ai-v7";
 const PYODIDE_BASE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
 const PYODIDE_FILES = ["pyodide.mjs", "pyodide-lock.json", "python_stdlib.zip",
   "pyodide.asm.wasm", "pyodide.asm.mjs"];
-const LOCAL_FILES = ["./", "./index.html", "./style.css?v=6", "./app.js?v=3",
+const LOCAL_FILES = ["./", "./index.html", "./style.css?v=6", "./app.js?v=4",
   "./arena.html", "./arena.css?v=2", "./arena.js?v=2",
   "./worker.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png",
   "./manifest.json", "./runtime/poker.py", "./runtime/model_io.py",
