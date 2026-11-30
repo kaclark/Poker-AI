@@ -26,7 +26,8 @@ def build_site(output: Path, models=None):
     # Validate all trusted local models before writing any output.
     exports = [(Path(path), export_network(load_network(path))) for path in models]
     output.mkdir(parents=True, exist_ok=True)
-    for name in ("index.html", "style.css", "app.js", "worker.js"):
+    for name in ("index.html", "style.css", "app.js", "worker.js", "sw.js",
+                 "manifest.webmanifest", "icon-192.png", "icon-512.png"):
         shutil.copy2(ROOT / "web" / name, output / name)
     runtime = output / "runtime"
     runtime.mkdir(exist_ok=True)

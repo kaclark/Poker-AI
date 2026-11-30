@@ -1,6 +1,9 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
 const money = (amount) => `$${amount.toLocaleString("en-US")}`;
 const signedMoney = (amount) => `${amount < 0 ? "−" : "+"}${money(Math.abs(amount))}`;
 let state = null;
@@ -238,6 +241,12 @@ $("deal").addEventListener("click", () => mutate("deal", { model: $("model").val
 $("new-game").addEventListener("click", () => mutate("reset", {}));
 $("restart").addEventListener("click", () => mutate("reset", {}));
 $("dismiss").addEventListener("click", () => { $("outcome").hidden = true; });
+$("settings-toggle").addEventListener("click", () => {
+  const open = $("settings-toggle").getAttribute("aria-expanded") !== "true";
+  $("settings-toggle").setAttribute("aria-expanded", String(open));
+  $("settings-toggle").textContent = open ? "Hide table settings" : "Table settings";
+  $("mobile-settings").classList.toggle("open", open);
+});
 $("bet").addEventListener("input", updateBetLabel);
 for (const action of ["fold", "call", "raise"]) {
   $(action).addEventListener("click", () => {

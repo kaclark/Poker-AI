@@ -64,7 +64,8 @@ class ExportTests(unittest.TestCase):
             self.assertEqual(manifest["neat_version"], neat.__version__)
             exported = json.loads((output / manifest["models"][0]["url"]).read_text())
             self.assertEqual(len(load_export(exported).activate([0] * 12)), 3)
-            for file in ("index.html", "app.js", "worker.js", "style.css", "runtime/poker.py",
+            for file in ("index.html", "app.js", "worker.js", "style.css", "sw.js",
+                         "manifest.webmanifest", "icon-192.png", "icon-512.png", "runtime/poker.py",
                          "runtime/browser_game.py", "runtime/model_io.py", "runtime/NEAT-LICENSE.txt"):
                 self.assertTrue((output / file).is_file(), file)
             self.assertFalse(list(output.rglob("*.pkl")))
@@ -72,6 +73,11 @@ class ExportTests(unittest.TestCase):
                 self.assertIn("neat/nn/feed_forward.py", archive.namelist())
             html = (output / "index.html").read_text()
             self.assertIn('src="./app.js"', html)
+            self.assertIn('href="./manifest.webmanifest"', html)
+            app_manifest = json.loads((output / "manifest.webmanifest").read_text())
+            self.assertEqual(app_manifest["display"], "standalone")
+            self.assertEqual(app_manifest["scope"], "./")
+            self.assertEqual({icon["sizes"] for icon in app_manifest["icons"]}, {"192x192", "512x512"})
             self.assertNotIn('href="/', html)
             self.assertNotIn("/api/", (output / "app.js").read_text())
 

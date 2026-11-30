@@ -24,6 +24,7 @@ docker compose up -d --build
 ```
 
 Open http://localhost:7373/. Rebuild after replacing `winner.pkl` to update the served model.
+On a phone, open the HTTPS site in your browser and use **Add to Home Screen** or **Install app**. The mobile table uses smaller cards and keeps game controls near the table. The PWA caches the game files and Pyodide runtime for later offline visits once installation finishes; each tab still starts a fresh $200 session.
 
 Train first using the commands above, then build a static site from your trained model:
 
