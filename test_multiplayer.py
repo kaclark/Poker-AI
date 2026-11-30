@@ -3,10 +3,11 @@
 import json
 from pathlib import Path
 import tempfile
+from time import time
 import unittest
 
 from model_io import export_network
-from multiplayer import Arena, GameError
+from multiplayer import Arena, GameError, TURN_SECONDS
 from test_web import trained_network
 
 
@@ -77,6 +78,77 @@ class ArenaTests(unittest.TestCase):
         self.play_to_end(game)
         self.assertEqual(self.arena.me(self.alice["id"])["hands"], 1)
         self.assertEqual(self.arena.me(self.bob["id"])["hands"], 1)
+
+    def restart_arena(self):
+        self.arena.db.close()
+        self.arena = Arena(self.db, Path(self.temp.name) / "site")
+
+    def test_table_and_live_hand_resume_after_restart(self):
+        created = self.arena.create_table(self.alice["id"], "Persistent", 2, "trained", "normal")
+        table_id = created["id"]
+        self.arena.join(table_id, self.bob["id"])
+        self.restart_arena()
+        game = self.arena.table(table_id)
+        self.assertEqual(game.humans, [self.alice["id"], self.bob["id"]])
+        self.assertEqual(self.arena.my_table(self.bob["id"]), table_id)
+        game.start(self.alice["id"])
+        for _ in range(20):
+            if any("AI" in line and "Pot" in line for line in game.history):
+                break
+            turn = game.current
+            game.action(game.seats[turn["actor"]]["user_id"], "call", None, game.turn_id)
+        else:
+            self.fail("AI did not act before the restart")
+        before = game.snapshot(self.alice["id"])
+        choices = list(game.choices)
+        self.restart_arena()
+        game = self.arena.table(table_id)
+        after = game.snapshot(self.alice["id"])
+        for field in ("phase", "hand_no", "board", "pot", "history", "players", "turn_player",
+                      "turn_id", "legal", "to_call", "min_bet", "max_bet"):
+            self.assertEqual(after[field], before[field], field)
+        self.assertEqual(game.choices, choices)
+        self.play_to_end(game)
+        nets = game.result["nets"].copy()
+        stacks = game.stacks.copy()
+        self.restart_arena()
+        game = self.arena.table(table_id)
+        self.assertEqual(game.phase, "finished")
+        self.assertEqual(game.result["nets"], nets)
+        self.assertEqual(game.stacks, stacks)
+        for user_id, net in nets.items():
+            self.assertEqual(self.arena.me(user_id)["winnings"], net)
+            self.assertEqual(self.arena.me(user_id)["hands"], 1)
+        self.arena.settle(table_id, game.hand_no, nets)
+        self.assertEqual(self.arena.me(self.alice["id"])["hands"], 1)
+        self.arena.leave(table_id, self.bob["id"])
+        self.restart_arena()
+        self.assertEqual(self.arena.table(table_id).humans, [self.alice["id"]])
+
+    def test_saved_table_keeps_its_ai_model_after_rebuild(self):
+        created = self.arena.create_table(self.alice["id"], "Saved model", 1, "trained", "hard")
+        (Path(self.temp.name) / "site/manifest.json").write_text('{"models": []}')
+        self.restart_arena()
+        self.assertEqual(self.arena.models, {})
+        game = self.arena.table(created["id"])
+        game.start(self.alice["id"])
+        self.play_to_end(game)
+        self.assertEqual(self.arena.me(self.alice["id"])["hands"], 1)
+
+    def test_turn_timeout_survives_restart(self):
+        created = self.arena.create_table(self.alice["id"], "Timed", 1, "trained", "hard")
+        game = self.arena.table(created["id"])
+        game.start(self.alice["id"])
+        old_turn = game.turn_id
+        game.turn_started = time() - TURN_SECONDS - 1
+        self.arena.save_table(game)
+        self.restart_arena()
+        game = self.arena.table(created["id"])
+        game.snapshot(self.alice["id"])
+        self.assertTrue(game.phase == "finished" or game.turn_id > old_turn)
+        self.assertTrue(any("timed out" in line for line in game.history))
+        self.restart_arena()
+        self.assertTrue(any("timed out" in line for line in self.arena.table(created["id"]).history))
 
 
 if __name__ == "__main__":

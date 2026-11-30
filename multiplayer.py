@@ -1,4 +1,4 @@
-"""Server-owned tables and persistent play-money accounts."""
+"""Persistent server-owned tables and play-money accounts."""
 
 from hashlib import sha256, scrypt
 import json
@@ -7,7 +7,7 @@ import re
 import secrets
 import sqlite3
 from threading import RLock
-from time import monotonic, time
+from time import time
 
 from model_io import load_export, network_policy
 from poker import MAX_BET, STARTING_CHIPS, table_events, table_opponents
@@ -50,12 +50,34 @@ class Arena:
                 table_id TEXT, subject TEXT NOT NULL, description TEXT NOT NULL,
                 created_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'open'
             );
+            CREATE TABLE IF NOT EXISTS tables (
+                id TEXT PRIMARY KEY, owner_id INTEGER NOT NULL REFERENCES users(id),
+                name TEXT NOT NULL, ai_count INTEGER NOT NULL,
+                model TEXT NOT NULL, difficulty TEXT NOT NULL,
+                state_json TEXT NOT NULL, updated_at INTEGER NOT NULL
+            );
         """)
         self.tables = {}
         site = Path(site)
         manifest = json.loads((site / "manifest.json").read_text())
-        self.models = {item["name"]: load_export(json.loads((site / item["url"]).read_text()))
-                       for item in manifest["models"]}
+        self.model_data = {item["name"]: json.loads((site / item["url"]).read_text())
+                           for item in manifest["models"]}
+        self.models = {name: load_export(data) for name, data in self.model_data.items()}
+        for row in self.db.execute("SELECT * FROM tables"):
+            table = Table.from_record(row, self)
+            self.tables[table.id] = table
+
+    def save_table(self, table):
+        """Store a complete table checkpoint after each change."""
+        with self.lock:
+            self.db.execute(
+                "INSERT INTO tables VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id, name=excluded.name, "
+                "ai_count=excluded.ai_count, model=excluded.model, difficulty=excluded.difficulty, "
+                "state_json=excluded.state_json, updated_at=excluded.updated_at",
+                (table.id, table.owner_id, table.name, table.ai_count, table.model,
+                 table.difficulty, json.dumps(table.checkpoint()), int(time())))
+            self.db.commit()
 
     @staticmethod
     def public_user(row):
@@ -134,8 +156,9 @@ class Arena:
             if any(user_id in table.humans for table in self.tables.values()):
                 raise GameError("Leave your current table first.")
             table = Table(secrets.token_urlsafe(8), name.strip(), user_id, ai_count, model,
-                          difficulty, self.models[model], self)
+                          difficulty, self.models[model], self, self.model_data[model])
             self.tables[table.id] = table
+            self.save_table(table)
             return table.snapshot(user_id)
 
     def table(self, table_id):
@@ -158,6 +181,7 @@ class Arena:
                 raise GameError("Leave your current table first.")
             table = self.table(table_id)
             table.join(user_id)
+            self.save_table(table)
             return table.snapshot(user_id)
 
     def leave(self, table_id, user_id):
@@ -165,7 +189,11 @@ class Arena:
             table = self.table(table_id)
             table.leave(user_id)
             if not table.humans:
+                self.db.execute("DELETE FROM tables WHERE id = ?", (table_id,))
+                self.db.commit()
                 del self.tables[table_id]
+            else:
+                self.save_table(table)
             return {"left": True}
 
     def settle(self, table_id, hand_no, nets):
@@ -201,10 +229,11 @@ class Arena:
             return [dict(row) for row in rows]
 
 class Table:
-    def __init__(self, table_id, name, owner_id, ai_count, model, difficulty, network, arena):
+    def __init__(self, table_id, name, owner_id, ai_count, model, difficulty, network, arena,
+                 model_data):
         self.id, self.name, self.owner_id = table_id, name, owner_id
         self.ai_count, self.model, self.difficulty = ai_count, model, difficulty
-        self.network, self.arena = network, arena
+        self.network, self.arena, self.model_data = network, arena, model_data
         self.humans = [owner_id]
         self.stacks = {owner_id: STARTING_CHIPS}
         self.phase, self.hand_no = "waiting", 0
@@ -214,6 +243,79 @@ class Table:
         self.pot, self.street, self.history = 0, "Ready", []
         self.folded, self.all_in = set(), set()
         self.result = None
+        self.hand_seed = self.effective_stack = None
+        self.choices = []
+
+    def checkpoint(self):
+        """State plus the exact choices needed to replay a live generator."""
+        return {"format": 1, "humans": self.humans, "stacks": self.stacks, "phase": self.phase,
+                "hand_no": self.hand_no, "turn_id": self.turn_id,
+                "turn_started": self.turn_started, "seats": self.seats,
+                "holes": self.holes, "board": self.board, "pot": self.pot,
+                "street": self.street, "history": self.history,
+                "folded": sorted(self.folded), "all_in": sorted(self.all_in),
+                "result": self.result, "hand_seed": self.hand_seed,
+                "effective_stack": self.effective_stack, "choices": self.choices,
+                "model_graph": self.model_data}
+
+    @classmethod
+    def from_record(cls, row, arena):
+        saved = json.loads(row["state_json"])
+        if saved.get("format") != 1:
+            raise ValueError(f"Cannot restore table {row['id']}: unknown checkpoint format.")
+        model_data = saved.get("model_graph") or arena.model_data.get(row["model"])
+        if not model_data:
+            raise ValueError(f"Cannot restore table {row['id']}: model {row['model']} is unavailable.")
+        table = cls(row["id"], row["name"], row["owner_id"], row["ai_count"],
+                    row["model"], row["difficulty"], load_export(model_data), arena, model_data)
+        table.humans = saved["humans"]
+        table.stacks = {int(key): value for key, value in saved["stacks"].items()}
+        table.phase, table.hand_no = saved["phase"], saved["hand_no"]
+        table.turn_id, table.turn_started = saved["turn_id"], saved["turn_started"]
+        table.seats = {int(key): value for key, value in saved["seats"].items()}
+        table.holes = {int(key): value for key, value in saved["holes"].items()}
+        table.board, table.pot, table.street = saved["board"], saved["pot"], saved["street"]
+        table.history = saved["history"]
+        table.folded, table.all_in = set(saved["folded"]), set(saved["all_in"])
+        table.result = saved["result"]
+        if table.result:
+            table.result["nets"] = {int(key): value for key, value in table.result["nets"].items()}
+        table.hand_seed, table.effective_stack = saved["hand_seed"], saved["effective_stack"]
+        table.choices = [tuple(choice) if isinstance(choice, list) else choice
+                         for choice in saved["choices"]]
+        if table.phase == "playing":
+            table._restore_hand()
+        return table
+
+    def _set_policies(self):
+        policies = iter(table_opponents(network_policy(self.network), self.ai_count,
+                                        self.difficulty, self.hand_seed)) if self.ai_count else iter(())
+        self.ai_policies = {actor: next(policies) for actor, seat in self.seats.items()
+                            if seat["kind"] == "ai"}
+
+    def _restore_hand(self):
+        """Replay saved decisions without applying events or charging chips again."""
+        self.hand = table_events(len(self.seats) - 1, self.hand_seed, self.effective_stack,
+                                 frozenset(actor for actor, seat in self.seats.items()
+                                           if seat["kind"] == "human"))
+        self._set_policies()
+        event = next(self.hand)
+        choice_index = 0
+        while True:
+            if event["kind"] == "turn":
+                if choice_index == len(self.choices):
+                    if self.seats[event["actor"]]["kind"] != "human":
+                        raise ValueError(f"Table {self.id} checkpoint stopped on an AI turn.")
+                    self.current = event
+                    return
+                if self.seats[event["actor"]]["kind"] == "ai":
+                    self.ai_policies[event["actor"]](event["features"], event["legal"])
+                event = self.hand.send(self.choices[choice_index])
+                choice_index += 1
+            elif event["kind"] == "end":
+                raise ValueError(f"Table {self.id} checkpoint ended before its saved turn.")
+            else:
+                event = next(self.hand)
 
     def summary(self):
         return {"id": self.id, "name": self.name, "phase": self.phase,
@@ -267,46 +369,51 @@ class Table:
         for actor in actors:
             self.seats[actor] = {"kind": "ai", "label": f"AI {ai_number}"}
             ai_number += 1
-        effective_stack = min(self.stacks.values())
-        seed = secrets.randbits(32)
-        self.hand = table_events(len(self.seats) - 1, seed, effective_stack,
+        self.effective_stack = min(self.stacks.values())
+        self.hand_seed = secrets.randbits(32)
+        self.choices = []
+        self.hand = table_events(len(self.seats) - 1, self.hand_seed, self.effective_stack,
                                  frozenset(actor for actor, seat in self.seats.items()
                                            if seat["kind"] == "human"))
-        policies = iter(table_opponents(network_policy(self.network), self.ai_count,
-                                        self.difficulty, seed)) if self.ai_count else iter(())
-        self.ai_policies = {actor: next(policies) for actor, seat in self.seats.items()
-                            if seat["kind"] == "ai"}
+        self._set_policies()
         self.current = None
         self.phase, self.pot, self.street = "playing", 0, "Dealing"
         self.holes, self.board, self.history = {}, [], []
         self.folded, self.all_in = set(), set()
         self.result = None
         self._advance()
+        self.arena.save_table(self)
 
     def _advance(self, choice=None):
         try:
-            event = self.hand.send(choice) if self.current and self.current["kind"] == "turn" else next(self.hand)
+            if self.current and self.current["kind"] == "turn":
+                self.choices.append(choice)
+                event = self.hand.send(choice)
+            else:
+                event = next(self.hand)
             while True:
                 self.current = event
                 kind = event["kind"]
                 if kind == "start":
-                    self.holes = {item["actor"]: item["hole"] for item in event["players"]}
+                    self.holes = {item["actor"]: [list(card) for card in item["hole"]]
+                                  for item in event["players"]}
                     self.pot = event["pot"]
                     for seat in self.seats.values():
                         if seat["kind"] == "human":
                             self.stacks[seat["user_id"]] -= 1
                     self.history.append(f"All {len(self.seats)} players ante $1.")
                 elif kind == "street":
-                    self.board, self.pot = event["board"], event["pot"]
+                    self.board, self.pot = [list(card) for card in event["board"]], event["pot"]
                     self.street = ("Preflop", "Flop", "Turn", "River")[event["street"]]
                     self.history.append(f"— {self.street} —")
                 elif kind == "turn":
                     self.turn_id += 1
-                    self.turn_started = monotonic()
+                    self.turn_started = time()
                     if self.seats[event["actor"]]["kind"] == "human":
                         return
                     policy = self.ai_policies[event["actor"]]
                     choice = policy(event["features"], event["legal"])
+                    self.choices.append(choice)
                     event = self.hand.send(choice)
                     continue
                 elif kind == "action":
@@ -340,10 +447,11 @@ class Table:
 
     def tick(self):
         if self.phase == "playing" and self.current and self.current["kind"] == "turn":
-            if monotonic() - self.turn_started > TURN_SECONDS:
+            if time() - self.turn_started > TURN_SECONDS:
                 action = "fold" if "fold" in self.current["legal"] else "call"
                 self.history.append(f"{self.seats[self.current['actor']]['label']} timed out.")
                 self._advance(action)
+                self.arena.save_table(self)
 
     def action(self, user_id, action, amount, turn_id):
         self.tick()
@@ -359,6 +467,7 @@ class Table:
                 raise GameError("Choose a whole-chip raise within the displayed limits.")
             action = (action, amount)
         self._advance(action)
+        self.arena.save_table(self)
 
     def snapshot(self, user_id):
         self.tick()
@@ -383,5 +492,5 @@ class Table:
                 "to_call": turn["to_call"] if mine else 0,
                 "min_bet": turn["min_bet"] if mine else 0,
                 "max_bet": turn["max_bet"] if mine else MAX_BET,
-                "seconds_left": max(0, int(TURN_SECONDS - (monotonic() - self.turn_started))) if turn else 0,
+                "seconds_left": max(0, int(TURN_SECONDS - (time() - self.turn_started))) if turn else 0,
                 "result": self.result}
