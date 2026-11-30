@@ -7,7 +7,9 @@ COPY web/ ./web/
 COPY winner.pkl ./winner.pkl
 RUN python web.py --model winner.pkl
 
-FROM nginx:1.27-alpine
-COPY --from=build /app/dist/ /usr/share/nginx/html/
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-EXPOSE 80
+FROM python:3.12-slim
+COPY --from=build /app/dist/ /site/
+COPY static_server.py /app/static_server.py
+USER 65532:65532
+EXPOSE 7373
+CMD ["python", "/app/static_server.py"]
