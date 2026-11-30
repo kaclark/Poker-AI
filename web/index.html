@@ -10,19 +10,19 @@
   <link rel="apple-touch-icon" href="./icon-192.png">
   <title>Poker / AI — The browser table</title>
   <link rel="stylesheet" href="./style.css?v=6">
-  <script src="./app.js?v=2" defer></script>
+  <script src="./app.js?v=3" defer></script>
 </head>
 <body>
   <div class="app">
     <header class="topbar">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">♠</span><div><h1>POKER <span>/ AI</span></h1><p>Your stack. Your table. Up to six evolved opponents.</p></div></div>
+      <div class="brand"><span class="brand-mark" aria-hidden="true">♠</span><div><h1>POKER <span>/ AI</span></h1></div></div>
       <div class="session-tools"><div class="stack-summary"><span class="eyebrow">YOUR CHIPS</span><strong id="balance">$200</strong></div><button id="new-game" class="button quiet">New game</button></div>
     </header>
     <nav class="game-links"><a id="account-link" class="account-link" href="./arena.html#profile">Sign in / Create account</a><a href="./arena.html">Play with people</a><a href="./arena.html#help">Help / report a bug</a></nav>
     <p id="error" class="error" role="alert" hidden></p>
     <main class="game-shell">
       <section class="table-area" aria-label="Poker table">
-        <div class="table-meta"><span id="hand-number">YOUR FIRST HAND AWAITS</span><span id="street">READY TO PLAY</span></div>
+        <div class="table-meta"><span id="hand-number"></span><span id="street">READY TO PLAY</span></div>
         <div class="felt">
           <div id="opponent-seats" class="opponent-seats" aria-label="Opponent seats"></div>
           <div class="community"><div class="pot-badge"><span>POT</span><strong id="pot">$0</strong></div><div id="board" class="cards" aria-label="Community cards"></div></div>
@@ -34,7 +34,7 @@
             <button id="restart" class="button gold" hidden>Start a new $200 game</button>
           </section>
         </div>
-        <footer class="table-footer"><span>$1 ante <i>·</i> Re-raise while chips allow <i>·</i> Play-money chips</span><span class="table-signature">THE EVOLUTION TABLE</span></footer>
+        <footer class="table-footer"><span>$1 ante</span></footer>
       </section>
       <aside class="sidebar" aria-label="Game controls">
         <button id="settings-toggle" class="button quiet mobile-settings-toggle" type="button" aria-expanded="false" aria-controls="mobile-settings">Table settings</button>
@@ -45,13 +45,13 @@
         <section class="move-panel"><div class="move-heading"><span class="eyebrow">YOUR MOVE</span><span id="turn-indicator" class="turn-indicator">WAITING</span></div><p id="status" class="status">Loading the browser runtime…</p>
           <div class="bet-heading"><label id="bet-label" for="bet">Bet amount</label><div class="amount-input"><span>$</span><input id="bet" type="number" min="2" max="100" step="1" value="2" inputmode="numeric" disabled></div></div>
           <div class="presets" aria-label="Quick bet amounts"><button data-bet="min" disabled>Min</button><button data-bet="10" disabled>$10</button><button data-bet="25" disabled>$25</button><button data-bet="max" disabled>Max</button></div>
-          <p id="bet-hint" class="bet-hint">$2–$100 per bet, limited to your chips.</p>
+          <p id="bet-hint" class="bet-hint"></p>
           <div class="actions"><button id="fold" class="button fold" disabled>Fold</button><button id="call" class="button" disabled>Check</button><button id="raise" class="button green" disabled>Bet $2</button></div>
           <button id="deal" class="button gold deal" disabled>Deal hand</button>
-          <p id="session" class="session-note">A fresh $200 stack. Make it last.</p>
+          <p id="session" class="session-note"></p>
         </section>
-        <section class="history-panel"><div class="history-heading"><h2 class="eyebrow">HAND HISTORY</h2><span id="history-count">0 actions</span></div><ol id="history" aria-label="Hand history"><li class="empty-history">Every decision tells a story.<br>Your first hand starts here.</li></ol></section>
-        <div class="preferences"><label class="motion-label"><input id="motion" type="checkbox" checked><span>Table animations</span></label><span>Runs in your browser</span></div>
+        <section class="history-panel"><div class="history-heading"><h2 class="eyebrow">HAND HISTORY</h2><span id="history-count">0 actions</span></div><ol id="history" aria-label="Hand history"></ol></section>
+        <div class="preferences"><label class="motion-label"><input id="motion" type="checkbox" checked><span>Table animations</span></label></div>
       </aside>
     </main>
   </div>

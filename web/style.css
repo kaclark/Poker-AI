@@ -90,6 +90,7 @@ select { appearance: none; width: 100%; border: 1px solid #415848; border-radius
 .presets button:hover:enabled { background: #3d5945; }
 .presets button:disabled { color: #879c8c; background: #20352a; }
 .bet-hint { color: var(--muted); font-size: 13px; margin: 9px 0 17px; min-height: 17px; }
+.bet-hint:empty, .session-note:empty { display: none; }
 .actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .actions button { padding: 10px 5px; font-size: 14px; white-space: nowrap; }
 .deal { width: 100%; margin-top: 12px; }

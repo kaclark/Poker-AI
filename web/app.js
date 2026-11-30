@@ -126,7 +126,7 @@ function render(next) {
   $("balance").textContent = money(state.balance);
   $("pot").textContent = money(state.pot);
   $("street").textContent = gameover ? "GAME OVER" : state.street.toUpperCase();
-  $("hand-number").textContent = state.hands ? `HAND ${String(state.hands).padStart(2, "0")}` : "YOUR FIRST HAND AWAITS";
+  $("hand-number").textContent = state.hands ? `HAND ${String(state.hands).padStart(2, "0")}` : "";
   $("all-in").hidden = !(active && state.balance === 0);
   $("turn-indicator").textContent = gameover ? "GAME OVER" : yourTurn ? "YOUR TURN" : active ? "IN PLAY" : "READY";
   $("turn-indicator").classList.toggle("active", yourTurn);
@@ -156,7 +156,7 @@ function render(next) {
     : active ? (state.balance === 0 ? "You’re all-in. Let’s see the rest of the board." : "The hand is playing out…")
     : state.result ? `${state.result.title}. ${signedMoney(state.result.net)} this hand.`
     : "Your $200 stack is ready. Choose an opponent and deal.";
-  $("session").textContent = state.hands ? `${state.hands} ${state.hands === 1 ? "hand" : "hands"} played · ${signedMoney(state.balance - 200)} from $200` : "A fresh $200 stack. Make it last.";
+  $("session").textContent = state.hands ? `${state.hands} ${state.hands === 1 ? "hand" : "hands"} played · ${signedMoney(state.balance - 200)} from $200` : "";
   if (active) $("session").textContent = `${state.hands} ${state.hands === 1 ? "hand" : "hands"} played · ${money(state.balance)} available`;
   $("fold").disabled = pending || !yourTurn || !legal.includes("fold");
   $("call").disabled = pending || !yourTurn || !legal.includes("call");
@@ -176,7 +176,7 @@ function render(next) {
     $("bet").value = Math.max(min, Math.min(max, Number($("bet").value) || min));
   }
   $("bet-hint").textContent = canBet ? (state.to_call ? `${money(min)}–${money(max)} extra, plus the ${money(state.to_call)} call.` : `${money(min)}–${money(max)} · whole chips only`)
-    : yourTurn ? (state.raise_disabled_reason || "No raise available on this turn.") : "Bets are limited to your available chips.";
+    : yourTurn ? (state.raise_disabled_reason || "No raise available on this turn.") : "";
   updateBetLabel();
   renderOpponents();
   cards("human-cards", state.human_hole, 2);
@@ -193,10 +193,7 @@ function render(next) {
         return item;
       }));
     } else {
-      const item = document.createElement("li");
-      item.className = "empty-history";
-      item.textContent = "Every decision tells a story. Your first hand starts here.";
-      $("history").replaceChildren(item);
+      $("history").replaceChildren();
     }
     $("history-count").textContent = `${state.history.filter((text) => text.includes(":")).length} actions`;
     if (nearBottom || !active) $("history").scrollTop = $("history").scrollHeight;
