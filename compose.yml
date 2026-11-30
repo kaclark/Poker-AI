@@ -1,0 +1,6 @@
+services:
+  poker-ai:
+    build: .
+    ports:
+      - "7373:80"
+    restart: unless-stopped

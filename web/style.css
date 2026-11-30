@@ -137,3 +137,47 @@ select { appearance: none; width: 100%; border: 1px solid #415848; border-radius
   .opponent .suit { font-size: 22px; }
   .opponent .card.back::after { font-size: 23px; inset: 4px; }
 }
+
+/* Keep the table and controls together within a desktop viewport. */
+@media (min-width: 681px) and (min-height: 680px) {
+  .app { height: 100dvh; display: flex; flex-direction: column; padding: clamp(12px, 2vh, 24px) 28px 10px; }
+  .topbar { flex: none; padding-bottom: clamp(10px, 1.7vh, 20px); }
+  .game-shell { flex: 1; min-height: 0; gap: 20px; }
+  .table-area, .sidebar { min-height: 0; }
+  .table-meta { padding-bottom: 10px; }
+  .felt { min-height: 0; }
+  .table-footer { padding: 12px 6px 2px; }
+  .sidebar { gap: clamp(8px, 1.3vh, 14px); }
+  .opponent-picker .muted, .table-options p { display: none; }
+  .select-wrap { margin-top: 6px; }
+  .table-options .select-wrap { margin-top: 5px; }
+  .move-panel { padding: clamp(12px, 1.8vh, 18px); }
+  .status { margin: 8px 0 12px; min-height: 0; }
+  .presets { margin-top: 8px; }
+  .bet-hint { margin: 7px 0 10px; }
+  .deal { margin-top: 8px; }
+  .session-note { margin-top: 8px; }
+  .history-panel { min-height: 0; }
+  #history { flex: 1; height: auto; min-height: 0; max-height: none; margin-top: 6px; }
+  .preferences { padding-bottom: 0; }
+}
+
+@media (min-width: 681px) and (max-width: 850px) and (min-height: 680px) {
+  .app { padding-right: 16px; padding-left: 16px; }
+  .game-shell { grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; }
+  .sidebar { display: flex; }
+  .felt { border-radius: 110px; }
+  .card { width: clamp(40px, 6vw, 50px); }
+  .card .rank { font-size: 17px; }
+  .card .suit { font-size: 27px; }
+  .opponent-seats { width: calc(100% - 28px); gap: 5px; }
+  .opponent .card { width: 32px; }
+  .opponent .card.back::after { font-size: 21px; inset: 4px; }
+  .opponent .seat-label { font-size: 11px; margin-bottom: 6px; }
+  .felt[data-opponents="4"] .opponent-seats,
+  .felt[data-opponents="5"] .opponent-seats,
+  .felt[data-opponents="6"] .opponent-seats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .felt[data-opponents="4"] .community,
+  .felt[data-opponents="5"] .community,
+  .felt[data-opponents="6"] .community { top: 57%; }
+}

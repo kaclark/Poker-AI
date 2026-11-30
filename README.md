@@ -17,6 +17,14 @@ uv run train.py watch --model winner.pkl --hands 5
 
 ## Play in your browser
 
+To serve the existing `winner.pkl` model with Docker on port 7373:
+
+```bash
+docker compose up -d --build
+```
+
+Open http://localhost:7373/. Rebuild after replacing `winner.pkl` to update the served model.
+
 Train first using the commands above, then build a static site from your trained model:
 
 ```bash
