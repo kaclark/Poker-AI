@@ -65,6 +65,7 @@ class ExportTests(unittest.TestCase):
             exported = json.loads((output / manifest["models"][0]["url"]).read_text())
             self.assertEqual(len(load_export(exported).activate([0] * 12)), 3)
             for file in ("index.html", "app.js", "worker.js", "style.css", "sw.js",
+                         "arena.html", "arena.css", "arena.js",
                          "manifest.webmanifest", "icon-192.png", "icon-512.png", "runtime/poker.py",
                          "runtime/browser_game.py", "runtime/model_io.py", "runtime/NEAT-LICENSE.txt"):
                 self.assertTrue((output / file).is_file(), file)

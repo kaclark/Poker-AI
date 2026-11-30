@@ -8,8 +8,11 @@ COPY winner.pkl ./winner.pkl
 RUN python web.py --model winner.pkl
 
 FROM python:3.12-slim
+RUN pip install --no-cache-dir neat-python==1.1.0
 COPY --from=build /app/dist/ /site/
-COPY static_server.py /app/static_server.py
+COPY poker.py model_io.py multiplayer.py server.py bug_reports.py /app/
+RUN mkdir /data && chown 65532:65532 /data
+WORKDIR /app
 USER 65532:65532
 EXPOSE 7373
-CMD ["python", "/app/static_server.py"]
+CMD ["python", "/app/server.py"]

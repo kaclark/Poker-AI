@@ -246,11 +246,12 @@ def play_table(opponents: tuple[Policy, ...], human: Policy, seed: int,
             event = next(hand)
 
 
-def table_events(count: int, seed: int, effective_stack: int):
+def table_events(count: int, seed: int, effective_stack: int,
+                 human_actors: frozenset[int] = frozenset({1})):
     """Yield table events; send an action back for each turn event.
 
-    Seat 1 is human; seats 0 and 2 onward are models. Equal effective stacks
-    avoid side pots. Raises have no per-street count limit. A short all-in
+    Seat 1 is human by default; human_actors allows shared tables to assign
+    additional human seats. Equal effective stacks avoid side pots. Raises have no per-street count limit. A short all-in
     does not reopen raising for players who already acted. Training continues
     to use play_hand's original rules and observation shape.
     """
@@ -324,7 +325,7 @@ def table_events(count: int, seed: int, effective_stack: int):
             elif not any(paid[other] < effective_stack for other in active - {actor}):
                 raise_disabled_reason = "All remaining opponents are all-in."
             can_raise = raise_disabled_reason is None
-            legal = ("fold", "call") if actor == 1 or to_call else ("call",)
+            legal = ("fold", "call") if actor in human_actors or to_call else ("call",)
             if can_raise:
                 legal += ("raise",)
             features = observation(holes[actor], board, street, to_call, pot, can_raise, actor == first_actor)

@@ -3,4 +3,9 @@ services:
     build: .
     ports:
       - "127.0.0.1:7373:7373"
+    volumes:
+      - poker_data:/data
     restart: unless-stopped
+
+volumes:
+  poker_data:

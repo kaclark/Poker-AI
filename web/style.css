@@ -9,6 +9,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 [hidden] { display: none !important; }
 .app { max-width: 1540px; margin: auto; padding: 28px 36px 12px; }
 .topbar { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding-bottom: 28px; }
+.game-links { display: flex; justify-content: flex-end; gap: 16px; margin: -14px 0 16px; font-size: 13px; }
+.game-links a { color: var(--gold); }
 .brand { display: flex; align-items: center; gap: 16px; }
 .brand-mark { font-size: 40px; color: var(--gold); }
 h1 { font-size: 25px; letter-spacing: .12em; margin: 0; font-weight: 720; }
@@ -187,6 +189,7 @@ select { appearance: none; width: 100%; border: 1px solid #415848; border-radius
 @media (max-width: 520px) {
   .app { padding: 12px 12px 20px; }
   .topbar { align-items: center; gap: 10px; padding-bottom: 12px; }
+  .game-links { justify-content: space-between; margin: -3px 0 10px; font-size: 12px; }
   .brand { min-width: 0; }
   .brand-mark { display: inline; font-size: 28px; }
   .brand p { display: none; }

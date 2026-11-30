@@ -26,13 +26,17 @@ docker compose up -d --build
 Open http://localhost:7373/. The container serves static files on port 7373; the host's Caddy handles HTTPS and reverse proxying. Rebuild after replacing `winner.pkl` to update the served model.
 On a phone, open the HTTPS site in your browser and use **Add to Home Screen** or **Install app**. The mobile table uses smaller cards and keeps game controls near the table. The PWA caches the game files and Pyodide runtime for later offline visits once installation finishes; each tab still starts a fresh $200 session.
 
+**Play with people** opens the shared-table mode. Create an account, then host or join a table with up to seven total seats and any mix of human and AI players. The host deals each hand; players have 90 seconds per turn before the table folds or checks for them. Each person starts with $200 play-money chips at a table and receives a fresh stack after going broke. Lifetime net winnings and hand counts are saved in the `poker_data` Docker volume. The **Help / report a bug** button saves reports with the signed-in account. Shared tables require a live connection and are kept in memory; accounts, settled results, and reports survive container restarts.
+
+Review submitted reports on the server with `docker compose exec poker-ai python bug_reports.py`. The command prints each report with its account name, table ID when available, and status.
+
 Train first using the commands above, then build a static site from your trained model:
 
 ```bash
 uv run web.py --model winner.pkl
 ```
 
-Upload the **contents of `dist/`** to a static host such as GitHub Pages, Netlify, or Cloudflare Pages. Python runs through **Pyodide/WebAssembly in a browser worker**; the poker engine and the real `neat-python` feed-forward network run there. No gameplay API, Python application server, or training process runs on the host. The existing HTML/CSS interface stays responsive while opponents make decisions.
+Upload the **contents of `dist/`** to a static host such as GitHub Pages, Netlify, or Cloudflare Pages for solo play. Python runs through **Pyodide/WebAssembly in a browser worker**; the poker engine and the real `neat-python` feed-forward network run there. Solo play needs no gameplay API or Python application server. Shared tables and accounts require the Docker server above.
 
 ![Browser poker game running the trained NEAT model in Pyodide with six opponents](docs/screenshots/browser-hand.png)
 
@@ -46,7 +50,7 @@ This builds the site and opens a simple static file server at **http://127.0.0.1
 
 Run `uv run web.py` without `--model` to include every local model in the repository root and `models/`, or repeat `--model` to select several. Rebuild and upload `dist/` again after training new models. The build exports weights, biases, activation/aggregation functions, and evolved hidden nodes to JSON, and bundles the installed NEAT implementation with its license. Trusted pickle files are read only during the local build; none are shipped to or deserialized in the browser.
 
-The first load downloads Pyodide **314.0.8** from jsDelivr, plus the bundled engine and model graphs. An internet connection to that CDN is required to initialize; after loading, hands run entirely in the browser without network requests. There is no backend fallback.
+The solo table's first load downloads Pyodide **314.0.8** from jsDelivr, plus the bundled engine and model graphs. An internet connection to that CDN is required to initialize; after loading, solo hands run entirely in the browser without network requests. Shared tables require the server and a live connection.
 
 **Hard** always uses the selected trained model. **Normal** substitutes a random legal action on 20% of decisions; **Easy** does so on 55%. Each opponent has an independent random stream. These are mistake settings, not measured skill ratings; the models were trained for heads-up play.
 
@@ -56,7 +60,7 @@ The usual minimum bet is $2 before the turn and $4 on the turn/river. A raise mu
 
 Every opponent's contribution is capped at your stack at the start of each hand, so all-ins can be fully matched without side pots. Once all remaining players are all-in, the board runs out without more decisions. Folded players cannot win the pot and their cards stay hidden. Ties split the pot, with odd chips assigned clockwise from the first seat. **Game Over** appears at $0; **Start a new $200 game** resets the bankroll and retains your table settings.
 
-Each tab has its own in-memory bankroll and game. Refreshing the page or **New game** starts a fresh $200 session. All cards and trained model weights live on the client; this is a play-money game, not a server-authoritative multiplayer table. For HTTPS, use your static host's normal certificate and hosting configuration.
+In solo play, each tab has its own in-memory bankroll and game. Refreshing the page or **New game** starts a fresh $200 session. Solo cards and trained model weights live on the client. Shared tables use server-owned cards, turns, and results. For HTTPS, use your static host's normal certificate and hosting configuration.
 
 ## Play on the desktop
 

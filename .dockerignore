@@ -3,6 +3,7 @@
 __pycache__
 *.pyc
 dist
+data
 models
 docs
 test_*.py

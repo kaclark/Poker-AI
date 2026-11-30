@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1914">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <title>Poker / AI — Play together</title>
+  <link rel="stylesheet" href="./arena.css?v=1">
+  <script src="./arena.js" defer></script>
+</head>
+<body>
+  <div class="arena-app">
+    <header class="arena-header">
+      <a class="brand" href="./">♠ POKER <span>/ AI</span></a>
+      <nav><a href="./">Solo table</a><button id="help-button" type="button">Help / report a bug</button><button id="logout" type="button" hidden>Sign out</button></nav>
+    </header>
+    <p id="message" class="message" role="alert" hidden></p>
+    <main>
+      <section id="auth-view" class="auth-view panel">
+        <h1>Play together</h1>
+        <p>Create a play-money account to join human and AI players at the same table. Your results are saved to your account.</p>
+        <form id="auth-form">
+          <label>Username <input id="username" autocomplete="username" minlength="3" maxlength="20" required></label>
+          <label>Password <input id="password" type="password" autocomplete="current-password" minlength="10" required></label>
+          <div class="auth-actions"><button id="login" class="primary" type="submit">Sign in</button><button id="register" type="button">Create account</button></div>
+        </form>
+      </section>
+
+      <section id="lobby-view" hidden>
+        <div class="lobby-heading"><div><h1>Shared tables</h1><p id="account-summary"></p></div><button id="refresh-tables" type="button">Refresh tables</button></div>
+        <div class="lobby-grid">
+          <section class="panel"><h2>Join a table</h2><div id="table-list" class="table-list"></div></section>
+          <section class="panel"><h2>Create a table</h2><form id="create-form">
+            <label>Table name <input id="table-name" maxlength="40" value="Friendly table" required></label>
+            <label>AI players <select id="ai-count"><option value="0">0 — humans only</option><option value="1" selected>1 AI player</option><option value="2">2 AI players</option><option value="3">3 AI players</option><option value="4">4 AI players</option><option value="5">5 AI players</option><option value="6">6 AI players</option></select></label>
+            <label>AI model <select id="ai-model"></select></label>
+            <label>AI difficulty <select id="ai-difficulty"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard" selected>Hard</option></select></label>
+            <button class="primary" type="submit">Create table</button>
+          </form></section>
+          <section class="panel leaderboard"><h2>Winnings leaderboard</h2><p>Lifetime net play-money chips across completed shared hands.</p><ol id="leaderboard"></ol></section>
+        </div>
+      </section>
+
+      <section id="game-view" hidden>
+        <div class="game-heading"><div><h1 id="game-title">Table</h1><p id="game-details"></p></div><button id="leave-table" type="button">Leave table</button></div>
+        <div class="game-grid">
+          <section class="table-column">
+            <div id="arena-felt" class="arena-felt">
+              <div id="other-players" class="other-players"></div>
+              <div class="center-table"><div class="pot">POT <strong id="game-pot">$0</strong></div><div id="game-board" class="card-row"></div><span id="game-street"></span></div>
+              <div id="your-seat" class="your-seat"></div>
+            </div>
+          </section>
+          <aside class="game-sidebar">
+            <section class="panel"><h2>Players</h2><ul id="members"></ul><button id="start-hand" class="primary" type="button" hidden>Deal hand</button><p id="waiting-note"></p></section>
+            <section class="panel move-panel"><h2>Your move</h2><p id="turn-status"></p><p id="turn-timer"></p><label>Bet or raise by <input id="bet-amount" type="number" min="1" max="100" step="1" value="2" inputmode="numeric"></label><div class="action-buttons"><button id="fold-action" type="button">Fold</button><button id="call-action" type="button">Check</button><button id="raise-action" class="primary" type="button">Bet</button></div></section>
+            <section class="panel history-panel"><h2>Hand history</h2><ol id="game-history"></ol></section>
+          </aside>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="help-dialog"><form id="bug-form" method="dialog"><button id="close-help" class="close" type="button" aria-label="Close">×</button><h2>Help / report a bug</h2><p>Reports are saved with your account so you can find them later.</p><label>Subject <input id="bug-subject" maxlength="100" required></label><label>What happened? <textarea id="bug-description" rows="5" maxlength="4000" required></textarea></label><button class="primary" type="submit">Send report</button><p id="bug-status" role="status"></p><h3>Your reports</h3><ul id="my-bugs"></ul></form></dialog>
+</body>
+</html>

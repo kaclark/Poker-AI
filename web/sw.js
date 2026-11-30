@@ -1,8 +1,9 @@
-const CACHE = "poker-ai-v2";
+const CACHE = "poker-ai-v4";
 const PYODIDE_BASE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
 const PYODIDE_FILES = ["pyodide.mjs", "pyodide-lock.json", "python_stdlib.zip",
   "pyodide.asm.wasm", "pyodide.asm.mjs"];
-const LOCAL_FILES = ["./", "./index.html", "./style.css?v=4", "./app.js",
+const LOCAL_FILES = ["./", "./index.html", "./style.css?v=5", "./app.js",
+  "./arena.html", "./arena.css?v=1", "./arena.js",
   "./worker.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png",
   "./manifest.json", "./runtime/poker.py", "./runtime/model_io.py",
   "./runtime/browser_game.py", "./runtime/neat.zip"];
@@ -30,7 +31,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== "GET" ||
+  if (request.method !== "GET" || url.pathname.startsWith("/api/") ||
       (url.origin !== self.location.origin && !url.href.startsWith(PYODIDE_BASE))) return;
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
