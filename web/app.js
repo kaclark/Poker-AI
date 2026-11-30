@@ -6,6 +6,12 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
 }
 const money = (amount) => `$${amount.toLocaleString("en-US")}`;
 const signedMoney = (amount) => `${amount < 0 ? "−" : "+"}${money(Math.abs(amount))}`;
+fetch("./api/me", {credentials: "same-origin", cache: "no-store"}).then((response) =>
+  response.ok ? response.json() : null).then((data) => {
+  if (!data?.user) return;
+  $("account-link").textContent = `${data.user.username} · ${signedMoney(data.user.winnings)}`;
+  $("account-link").setAttribute("aria-label", `View ${data.user.username}'s profile`);
+}).catch(() => {});
 let state = null;
 let runtime;
 let runtimeBroken = false;

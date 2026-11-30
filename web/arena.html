@@ -7,20 +7,20 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <title>Poker / AI — Play together</title>
-  <link rel="stylesheet" href="./arena.css?v=1">
-  <script src="./arena.js" defer></script>
+  <link rel="stylesheet" href="./arena.css?v=2">
+  <script src="./arena.js?v=2" defer></script>
 </head>
 <body>
   <div class="arena-app">
     <header class="arena-header">
       <a class="brand" href="./">♠ POKER <span>/ AI</span></a>
-      <nav><a href="./">Solo table</a><button id="help-button" type="button">Help / report a bug</button><button id="logout" type="button" hidden>Sign out</button></nav>
+      <nav><a href="./">Solo table</a><button id="profile-button" type="button" hidden>My profile</button><button id="help-button" type="button">Help / report a bug</button><button id="logout" type="button" hidden>Sign out</button></nav>
     </header>
     <p id="message" class="message" role="alert" hidden></p>
     <main>
       <section id="auth-view" class="auth-view panel">
-        <h1>Play together</h1>
-        <p>Create a play-money account to join human and AI players at the same table. Your results are saved to your account.</p>
+        <h1>Sign in or create an account</h1>
+        <p>Play with people and AI at the same table. Your play-money winnings and bug reports are saved to your account.</p>
         <form id="auth-form">
           <label>Username <input id="username" autocomplete="username" minlength="3" maxlength="20" required></label>
           <label>Password <input id="password" type="password" autocomplete="current-password" minlength="10" required></label>
@@ -64,5 +64,6 @@
   </div>
 
   <dialog id="help-dialog"><form id="bug-form" method="dialog"><button id="close-help" class="close" type="button" aria-label="Close">×</button><h2>Help / report a bug</h2><p>Reports are saved with your account so you can find them later.</p><label>Subject <input id="bug-subject" maxlength="100" required></label><label>What happened? <textarea id="bug-description" rows="5" maxlength="4000" required></textarea></label><button class="primary" type="submit">Send report</button><p id="bug-status" role="status"></p><h3>Your reports</h3><ul id="my-bugs"></ul></form></dialog>
+  <dialog id="profile-dialog"><button id="close-profile" class="close" type="button" aria-label="Close">×</button><h2>Your profile</h2><strong id="profile-name" class="profile-name"></strong><dl class="profile-stats"><div><dt>Lifetime net winnings</dt><dd id="profile-winnings"></dd></div><div><dt>Shared hands played</dt><dd id="profile-hands"></dd></div></dl><p id="profile-table"></p><p>Solo hands run in your browser and do not change account winnings.</p><button id="profile-help" type="button">View your bug reports</button></dialog>
 </body>
 </html>

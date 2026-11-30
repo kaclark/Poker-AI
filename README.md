@@ -28,6 +28,8 @@ On a phone, open the HTTPS site in your browser and use **Add to Home Screen** o
 
 **Play with people** opens the shared-table mode. Create an account, then host or join a table with up to seven total seats and any mix of human and AI players. The host deals each hand; players have 90 seconds per turn before the table folds or checks for them. Each person starts with $200 play-money chips at a table and receives a fresh stack after going broke. Lifetime net winnings and hand counts are saved in the `poker_data` Docker volume. The **Help / report a bug** button saves reports with the signed-in account. Shared tables require a live connection and are kept in memory; accounts, settled results, and reports survive container restarts.
 
+The main page shows **Sign in / Create account**. After signing in, it shows your username and lifetime net winnings; select it to open **My profile** with your shared hands played. Solo hands are local and do not affect account winnings.
+
 Review submitted reports on the server with `docker compose exec poker-ai python bug_reports.py`. The command prints each report with its account name, table ID when available, and status.
 
 Train first using the commands above, then build a static site from your trained model:

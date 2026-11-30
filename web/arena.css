@@ -68,6 +68,11 @@ dialog { width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px);
 dialog::backdrop { background: #000a; }
 dialog .close { float: right; background: transparent; border: 0; font-size: 28px; padding: 0 5px; }
 #my-bugs { max-height: 130px; overflow: auto; font-size: 13px; color: #a2b7a8; }
+.profile-name { display: block; font-size: 24px; color: #f2f2e7; margin: 4px 0 16px; }
+.profile-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 16px; }
+.profile-stats div { border: 1px solid #304338; border-radius: 8px; padding: 12px; }
+.profile-stats dt { color: #a2b7a8; font-size: 12px; }
+.profile-stats dd { color: #e5c48a; font-size: 22px; font-weight: 700; margin: 6px 0 0; }
 @media (max-width: 1100px) { .lobby-grid { grid-template-columns: 1fr 1fr; } .leaderboard { grid-column: 1 / -1; } }
 @media (max-width: 760px) { .arena-app { padding: 12px; } .arena-header { align-items: flex-start; } .arena-header .brand { font-size: 17px; } .arena-header nav { flex-wrap: wrap; justify-content: flex-end; gap: 7px; font-size: 13px; } .arena-header nav button { padding: 6px 8px; } .lobby-grid, .game-grid { grid-template-columns: 1fr; } .arena-felt { min-height: 390px; border-width: 7px; border-radius: 90px; } .game-sidebar { display: grid; grid-template-columns: 1fr 1fr; } .game-sidebar .history-panel { grid-column: 1 / -1; } .card { width: clamp(38px, 8vw, 52px); } }
 @media (max-width: 520px) { .arena-header { flex-direction: column; } .arena-header nav { width: 100%; justify-content: space-between; } .lobby-grid, .game-sidebar { display: flex; flex-direction: column; } .arena-felt { min-height: 360px; border-radius: 76px; padding: 11px; } .other-players { gap: 2px; } .seat { min-width: 54px; padding: 2px; } .seat-name { font-size: 10px; } .card { width: clamp(35px, 10vw, 42px); } .other-players .card { width: 29px; } .pot { padding: 5px 12px; margin-bottom: 8px; } .pot strong { font-size: 18px; } .your-seat { bottom: 12px; } .game-heading { align-items: flex-start; } .game-heading button { white-space: nowrap; } }

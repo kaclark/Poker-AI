@@ -73,14 +73,14 @@ class ExportTests(unittest.TestCase):
             with ZipFile(output / "runtime/neat.zip") as archive:
                 self.assertIn("neat/nn/feed_forward.py", archive.namelist())
             html = (output / "index.html").read_text()
-            self.assertIn('src="./app.js"', html)
+            self.assertIn('src="./app.js?', html)
             self.assertIn('href="./manifest.webmanifest"', html)
             app_manifest = json.loads((output / "manifest.webmanifest").read_text())
             self.assertEqual(app_manifest["display"], "standalone")
             self.assertEqual(app_manifest["scope"], "./")
             self.assertEqual({icon["sizes"] for icon in app_manifest["icons"]}, {"192x192", "512x512"})
             self.assertNotIn('href="/', html)
-            self.assertNotIn("/api/", (output / "app.js").read_text())
+            self.assertIn('new Worker(', (output / "app.js").read_text())
 
     def test_build_requires_a_pretrained_model(self):
         with tempfile.TemporaryDirectory() as directory, self.assertRaises(ValueError):

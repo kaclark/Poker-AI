@@ -4,6 +4,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").ca
 
 const $ = (id) => document.getElementById(id);
 const chips = (value) => `$${Number(value).toLocaleString("en-US")}`;
+const signedChips = (value) => `${value < 0 ? "−" : "+"}${chips(Math.abs(value))}`;
 let account = null;
 let tableId = null;
 let current = null;
@@ -29,6 +30,7 @@ function message(text = "") {
 function show(view) {
   for (const id of ["auth-view", "lobby-view", "game-view"]) $(id).hidden = id !== view;
   $("logout").hidden = view === "auth-view";
+  $("profile-button").hidden = view === "auth-view";
 }
 
 function node(tag, text, className) {
@@ -55,7 +57,7 @@ function cards(container, values, count) {
 
 function renderLobby(tables, leaders) {
   show("lobby-view");
-  $("account-summary").textContent = `${account.username} · ${chips(account.winnings)} lifetime net · ${account.hands} hands`;
+  $("account-summary").textContent = `${account.username} · ${signedChips(account.winnings)} lifetime net · ${account.hands} hands`;
   $("table-list").replaceChildren();
   if (!tables.length) $("table-list").append(node("p", "No tables yet. Create one to start playing."));
   for (const table of tables) {
@@ -123,7 +125,7 @@ function renderTable(table) {
   const net = result?.nets?.[account.id];
   $("turn-status").textContent = yourTurn ? `${chips(table.to_call)} to call. Choose your move.`
     : table.phase === "playing" ? `${table.turn_player} is thinking…`
-    : result ? `${result.winners.join(" and ")} won. Your net: ${net >= 0 ? "+" : ""}${chips(net)}.`
+    : result ? `${result.winners.join(" and ")} won. Your net: ${signedChips(net)}.`
     : "The host can deal when at least two seats are ready.";
   $("turn-timer").textContent = table.phase === "playing" ? `${table.seconds_left}s left on this turn` : "";
   $("bet-amount").min = Math.max(1, table.min_bet);
@@ -167,7 +169,7 @@ $("auth-form").addEventListener("submit", (event) => {
       password: $("password").value});
     account = result.user;
     await refreshLobby();
-    if (location.hash === "#help") openHelp();
+    await openRequestedDialog();
   });
 });
 $("register").addEventListener("click", () => run(async () => {
@@ -175,7 +177,7 @@ $("register").addEventListener("click", () => run(async () => {
     password: $("password").value});
   account = result.user;
   await refreshLobby();
-  if (location.hash === "#help") openHelp();
+  await openRequestedDialog();
 }));
 $("logout").addEventListener("click", () => run(async () => {
   await api("/api/logout", {});
@@ -224,6 +226,26 @@ async function openHelp() {
     node("li", `#${report.id} · ${report.subject} · ${report.status}`)));
   $("help-dialog").showModal();
 }
+async function openProfile() {
+  if (!account) return;
+  const result = await api("/api/me");
+  account = result.user;
+  $("profile-name").textContent = account.username;
+  $("profile-winnings").textContent = signedChips(account.winnings);
+  $("profile-hands").textContent = String(account.hands);
+  $("profile-table").textContent = result.table_id ? "You are seated at a shared table." : "You are not seated at a shared table.";
+  $("profile-dialog").showModal();
+}
+async function openRequestedDialog() {
+  if (location.hash === "#help") await openHelp();
+  else if (location.hash === "#profile") await openProfile();
+}
+$("profile-button").addEventListener("click", () => run(openProfile));
+$("close-profile").addEventListener("click", () => $("profile-dialog").close());
+$("profile-help").addEventListener("click", () => {
+  $("profile-dialog").close();
+  run(openHelp);
+});
 $("help-button").addEventListener("click", () => run(openHelp));
 $("close-help").addEventListener("click", () => $("help-dialog").close());
 $("bug-form").addEventListener("submit", (event) => {
@@ -244,7 +266,7 @@ show("auth-view");
 api("/api/me").then(async (result) => {
   account = result.user;
   await refreshLobby();
-  if (location.hash === "#help") openHelp();
+  await openRequestedDialog();
 }).catch((error) => { if (!error.message.includes("Sign in")) message(error.message); });
 setInterval(() => {
   if (!account || busy || document.hidden) return;

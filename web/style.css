@@ -9,8 +9,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 [hidden] { display: none !important; }
 .app { max-width: 1540px; margin: auto; padding: 28px 36px 12px; }
 .topbar { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding-bottom: 28px; }
-.game-links { display: flex; justify-content: flex-end; gap: 16px; margin: -14px 0 16px; font-size: 13px; }
+.game-links { display: flex; justify-content: flex-end; align-items: center; gap: 16px; margin: -14px 0 16px; font-size: 13px; }
 .game-links a { color: var(--gold); }
+.game-links .account-link { border: 1px solid #5c7765; border-radius: 7px; padding: 6px 10px; text-decoration: none; font-weight: 650; }
 .brand { display: flex; align-items: center; gap: 16px; }
 .brand-mark { font-size: 40px; color: var(--gold); }
 h1 { font-size: 25px; letter-spacing: .12em; margin: 0; font-weight: 720; }
@@ -189,7 +190,8 @@ select { appearance: none; width: 100%; border: 1px solid #415848; border-radius
 @media (max-width: 520px) {
   .app { padding: 12px 12px 20px; }
   .topbar { align-items: center; gap: 10px; padding-bottom: 12px; }
-  .game-links { justify-content: space-between; margin: -3px 0 10px; font-size: 12px; }
+  .game-links { justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; margin: -3px 0 10px; font-size: 12px; }
+  .game-links .account-link { padding: 4px 7px; }
   .brand { min-width: 0; }
   .brand-mark { display: inline; font-size: 28px; }
   .brand p { display: none; }
@@ -199,8 +201,8 @@ select { appearance: none; width: 100%; border: 1px solid #415848; border-radius
   .session-tools .button { min-height: 36px; }
   .game-shell { gap: 12px; }
   .table-meta { padding-bottom: 7px; }
-  .felt { min-height: 350px; border-radius: 82px; }
-  .felt[data-opponents="4"], .felt[data-opponents="5"], .felt[data-opponents="6"] { min-height: 420px; }
+  .felt { min-height: 325px; border-radius: 82px; }
+  .felt[data-opponents="4"], .felt[data-opponents="5"], .felt[data-opponents="6"] { min-height: 400px; }
   .felt[data-opponents="4"] .community, .felt[data-opponents="5"] .community, .felt[data-opponents="6"] .community { top: 55%; }
   .opponent-seats { top: 11px; }
   .opponent-seats .seat-label { margin-bottom: 5px; font-size: 10px; }
