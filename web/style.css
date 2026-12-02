@@ -203,12 +203,15 @@ select { appearance: none; width: 100%; border: 1px solid #415848; border-radius
   .game-shell { gap: 12px; }
   .table-meta { padding-bottom: 7px; }
   .felt { min-height: 325px; border-radius: 82px; }
-  .felt[data-opponents="4"], .felt[data-opponents="5"], .felt[data-opponents="6"] { min-height: 400px; }
+  .felt[data-opponents="4"], .felt[data-opponents="5"], .felt[data-opponents="6"] { min-height: calc(325px + 30vw); }
   .felt[data-opponents="4"] .community, .felt[data-opponents="5"] .community, .felt[data-opponents="6"] .community { top: 55%; }
   .opponent-seats { top: 11px; }
   .opponent-seats .seat-label { margin-bottom: 5px; font-size: 10px; }
   .opponent-seats .cards { gap: 4px; }
-  .opponent .card, .felt[data-opponents="4"] .opponent .card, .felt[data-opponents="5"] .opponent .card, .felt[data-opponents="6"] .opponent .card { width: 30px; }
+  .felt[data-opponents] .opponent .card { width: clamp(38px, 11vw, 48px); }
+  .felt[data-opponents] .opponent .rank { font-size: 18px; top: 6px; left: 7px; }
+  .felt[data-opponents] .opponent .suit { font-size: 29px; }
+  .felt[data-opponents] .opponent .card.back::after { font-size: 28px; inset: 5px; }
   .seat.human { bottom: 13px; }
   .seat.human .seat-label { margin-bottom: 5px; }
   .card { width: clamp(38px, 11vw, 48px); }
